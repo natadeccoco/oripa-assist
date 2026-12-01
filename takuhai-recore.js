@@ -191,6 +191,9 @@
       // VMAX・V・ex・GX などが見積書の名前と違うものは下げる
       var sfx = function (x) { var m = nfkc(x).match(/(VMAX|VSTAR|V-UNION|GX|EX|ex|V)(?![A-Za-z])/); return m ? m[1].toLowerCase() : ''; };
       if (sfx(cleanName(name)) !== sfx(cleanName(p.title))) sc -= 1;
+      // 韓国版・中国語版・英語版などは、見積書に書いていなければ下げる／ミラーは見積書にあれば上げる
+      if (/(韓国|中国|英語|海外|繁体|簡体)(語)?版/.test(nfkc(p.title)) && !/(韓国|中国|英語|海外|繁体|簡体)/.test(nfkc(name))) sc -= 2;
+      if (/ミラー/.test(nfkc(name)) && /ミラー/.test(nfkc(p.title))) sc += 1;
       // BOX（シュリンクあり／なし）の見分け：見積書が「シュリンクあり」なら「シュリンク無し」の商品を下げ、BOXの商品を上げる
       var nn = nfkc(name), nt2 = nfkc(p.title);
       var shrinkYes = /シュリンク(あり|付き|付)/.test(nn), shrinkNo = /シュリンク(なし|無し|無)/.test(nn);
