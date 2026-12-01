@@ -114,14 +114,21 @@
   async function rushSingle(name, cond, psaGrade) {
     var md = model(name), cname = cardName(name);
     if (!md || !cname) return { why: '型番がない（旧裏など）ので自動で探せません' };
-    var items = (await rushList(cname + ' ' + md.no)).filter(function (x) {
-      var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
-      if (N(nm).indexOf(N(cname)) !== 0) return false;
-      var num = N((body.match(/\{([^}]*)\}/) || [])[1] || ''); if (num !== N(md.no + '/' + md.tot)) return false;
-      var xs = N(x.set), ms = N(md.set);
-      if (xs && !/その他|PROMO|鑑定|状態難/i.test(x.set) && xs.indexOf(ms) !== 0 && ms.indexOf(xs) !== 0) return false;
-      return true;
-    });
+    // ラッシュには「LV.34」が付かない名前もある（R団のサンダー LV.34 → R団のサンダー(25th)）→ 見つからなければLVを外して探し直す
+    var names = [cname], noLv = cname.replace(/\s*LV\.?\s*\d+\s*$/i, '').trim(); if (noLv && noLv !== cname) names.push(noLv);
+    var items = [];
+    for (var v = 0; v < names.length && !items.length; v++) {
+      var nm0 = names[v];
+      items = (await rushList(nm0 + ' ' + md.no)).filter(function (x) {
+        var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
+        if (N(nm).indexOf(N(nm0)) !== 0) return false;
+        // 番号は分母まで一致。4枚セットの「025/028~028/028」は先頭の番号で見る
+        var num = N(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); if (num !== N(md.no + '/' + md.tot)) return false;
+        var xs = N(x.set), ms = N(md.set);
+        if (xs && !/その他|PROMO|鑑定|状態難/i.test(x.set) && xs.indexOf(ms) !== 0 && ms.indexOf(xs) !== 0) return false;
+        return true;
+      });
+    }
     if (psaGrade) {
       var g = items.filter(function (x) { return new RegExp('^〔PSA' + psaGrade + '鑑定済〕').test(x.nm); })[0];
       return g ? rItem(g, 'PSA' + psaGrade) : { why: 'ラッシュにPSA' + psaGrade + 'がありません' };

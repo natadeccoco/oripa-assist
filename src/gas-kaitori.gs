@@ -505,12 +505,13 @@ var K_RUSH_ON = true;
 /* ---------- カードラッシュ（シングルの状態B・C・D）：同じ状態の販売価格 ---------- */
 function kRushWant(cond) { var m = String(cond || '').normalize('NFKC').match(/^状態\s*([BCD])$/); return m ? m[1] : ''; }
 var K_RUSH_PROXY = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q='; // Cloudflare Worker「natadecoco-rush」（ラッシュがGoogleのサーバーを拒否するため中継）。中身は cloudflare/rush-worker.js
+function kUnent(s) { return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }); }
 function kRushFetch(q) { // 中継から、ラッシュの一覧を商品ごとの配列で受け取る
   for (var a = 0; a < 2; a++) {
     var r = UrlFetchApp.fetch(K_RUSH_PROXY + encodeURIComponent(q), { muteHttpExceptions: true });
     var code = r.getResponseCode(), j = null;
     if (code < 300) { try { j = JSON.parse(r.getContentText()); } catch (e) { } }
-    if (j && j.ok) return j.items || [];
+    if (j && j.ok) return (j.items || []).map(function (x) { x.nm = kUnent(x.nm); x.set = kUnent(x.set); return x; }); // 2026-12-01 &amp; などを元に戻す（&入りの名前が照合できなかった）
     if (a === 0) { Utilities.sleep(1200); continue; }
     throw new Error('ラッシュ ' + (j ? (j.status || j.error) : code));
   }
@@ -534,15 +535,14 @@ function kRushPrice(n, cond) {
   var full = cname, lv = (full.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = full.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || full;
   var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
   var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
-  var key = 'rush9_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
+  var key = 'rush10_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
   if (hit) return JSON.parse(hit);
-  var items = kRushFetch(md ? cname + ' ' + md.no : base0 + ' 旧裏').filter( // 型番がない＝旧裏：「旧裏」を付けて探すと、LV違い（LV.35／LV.37）も漏れなく出る
-    function (x) {
+  var rushFilter = function (cname) { return function (x) {
     if (/鑑定|PSA|ARS|BGS|CGC/i.test(x.nm)) return false;
     var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
     if (kdN(nm).indexOf(kdN(cname)) !== 0) return false; // ラッシュは「リザードン LV.76(30th/復刻版)」のように名前が長いことがある → 先頭が同じならOK
     if (md) { // 型番がある：番号と弾で同じカードか確かめる
-      var num = kdN((body.match(/\{([^}]*)\}/) || [])[1] || '');
+      var num = kdN(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); // 4枚セットの「025/028~028/028」は先頭の番号で見る（2026-12-01）
       // 必ず「カード名＋番号（002/060 のように分母まで）」が一致するものだけ使う（同じ002でも 002/087・002/072 は別カード）。分母のない登録は使わない
       if (num !== kdN(md.no + '/' + md.tot)) return false;
       var xs = kdN(x.set), ms = kdN(md.set); // ラッシュの弾は「XY」「CP6」のような大まかな表記（XY1・XY-P も「XY」）→ 先頭が同じならOK。番号は分母まで合わせているので、ここはゆるめ
@@ -557,7 +557,9 @@ function kRushPrice(n, cond) {
       if (gloss && /光沢/.test(nm) && nm.indexOf(gloss) < 0) return false;
     }
     return true;
-  });
+  }; };
+  var items = kRushFetch(md ? cname + ' ' + md.no : base0 + ' 旧裏').filter(rushFilter(cname)); // 型番がない＝旧裏：「旧裏」を付けて探すと、LV違い（LV.35／LV.37）も漏れなく出る
+  if (!items.length && md && base0 !== cname) items = kRushFetch(base0 + ' ' + md.no).filter(rushFilter(base0)); // 2026-12-01 ラッシュの名前にLVが無いもの（R団のサンダー LV.34 → R団のサンダー(25th)）
   if (!md) { // 型番がないとき：「ファイヤー」で LV.35 と LV.37(キラ) が混ざらないように、名前が1種類に決まるときだけ使う
     var base = function (x) { return kdN(x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '')); }, names = {};
     items.forEach(function (x) { names[base(x)] = 1; });
