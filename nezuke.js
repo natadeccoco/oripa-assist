@@ -524,7 +524,7 @@
       var mg = m.price > 0 && m.cost > 0 ? (m.price - m.cost) / m.price : null;
       c.font = 'bold 15px ' + F; c.fillStyle = mg != null && mg < 0.1 ? '#c8102e' : '#1f1d1a';
       c.fillText(fit(m.cost ? '原価 ' + yen(m.cost) + '　粗利 ' + Math.round(mg * 1000) / 10 + '%' : '原価 不明', CW - 16), x + 8, ty + 120);
-      c.font = '14px ' + F; c.fillStyle = '#15803d'; var ry = ty + 144;
+      c.font = '12.5px ' + F; c.fillStyle = '#15803d'; var ry = ty + 144;
       (m.refs || []).slice(0, 3).forEach(function (t) { c.fillText(fit(t, CW - 16), x + 8, ry); ry += 19; });
     });
     return cv.toDataURL('image/jpeg', 0.8).split(',')[1];
