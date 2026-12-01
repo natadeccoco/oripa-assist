@@ -33,6 +33,15 @@
   }
   function cardNo(s) { var m = nfkc(s).match(/(\d{1,3})\s*\/\s*(\d{1,3})/); return m ? Number(m[1]) + '/' + Number(m[2]) : ''; }   // 008/076 と 8/76 を同じに扱う
   function rawNo(s) { var m = nfkc(s).match(/(\d{1,3})\s*\/\s*(\d{1,3})/); return m ? m[1] + '/' + m[2] : ''; }
+  /* 名前が合っているか：まるごと含む、または見積書の名前の言葉（シュリンクあり・旧裏などの飾りは除く）が全部RECOREの商品名に入っている */
+  var DECOR = /^(シュリンク(あり|なし|付き|無し)?|旧裏|未開封|開封済み?|美品|box|パック|lv\.?\d+|\d+枚)$/i;
+  function nameMatch(sheetName, title) {
+    var b = baseName(sheetName), bt = baseName(title);
+    if (b && bt && (bt.indexOf(b) >= 0 || b.indexOf(bt) >= 0)) return true;
+    var nt = norm(title);
+    var toks = nfkc(cleanName(sheetName)).split(/[\s　・／\/]+/).map(norm).filter(function (t) { return t.length >= 2 && !DECOR.test(t); });
+    return toks.length > 0 && toks.every(function (t) { return nt.indexOf(t) >= 0; });
+  }
   /* 検索用のカード名：カッコの中・PSA・番号・弾の記号を除く */
   function cleanName(s) {
     return nfkc(s).replace(/[\(（\[【{][^)）\]】}]*[\)）\]】}]/g, ' ').replace(/PSA\s*\d{1,2}/ig, ' ').replace(/鑑定(品|済)?/g, ' ')
@@ -166,20 +175,21 @@
     });
     cands.forEach(function (p) {
       var bt = baseName(p.title), tno = cardNo(p.title), sc = 0;
-      var nameHit = base && bt && (bt.indexOf(base) >= 0 || base.indexOf(bt) >= 0);
+      var nameHit = nameMatch(name, p.title);
       if (nameHit) sc += 2;
       if (no) { if (tno === no) sc += 2; else if (tno) sc -= 3; }   // 番号が違うカードは下げる
       if (norm(p.title) === norm(name)) sc += 2;
       p._score = sc;
       p._ok = no ? (tno === no && nameHit) : nameHit;   // 名前も番号も合う＝確実
     });
-    cands = cands.filter(function (p) { return p._score > 0; });
+    cands = cands.filter(function (p) { return p._score > -1; });   // 番号が違うカードだけ外す
     cands.sort(function (a, b) { return b._score - a._score; });
     var sure = cands.filter(function (p) { return p._ok; });
+    var hit = cands.filter(function (p) { return p._score > 0; });   // 名前か番号が合う候補
     row.cands = cands.slice(0, 10);
-    // 決め方（2026/12/1 横浜・寺田さんの意見）：候補が1つだけ→一致／名前も番号も合う候補が1つ→一致／
+    // 決め方（2026/12/1 横浜・寺田さんの意見）：合う候補が1つだけ→一致／名前も番号も合う候補が1つ→一致／
     // 同じ名前・同じ番号の候補が複数→確認／候補なし→新規登録
-    if (cands.length === 1) { row.pick = String(cands[0].id); row.how = 'auto'; }
+    if (hit.length === 1) { row.pick = String(hit[0].id); row.how = 'auto'; }
     else if (sure.length === 1 || (sure.length > 1 && sure[0]._score > sure[1]._score)) { row.pick = String(sure[0].id); row.how = 'auto'; }
     else if (cands.length) { row.pick = String(cands[0].id); row.how = 'choose'; }
     else { row.pick = 'new'; row.how = 'new'; }
