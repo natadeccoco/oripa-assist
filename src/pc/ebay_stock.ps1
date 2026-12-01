@@ -26,7 +26,7 @@ try {
     return ([System.Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json)
   }
   $BASE = 'https://pos.mycalinks.com'
-  $STORE_IDS = @{ '柏店'=322; '津田沼店'=323; '松戸店'=324; '横浜店'=325; '中野店'=326; '町田店'=327; '千葉中央店'=328; 'お台場店'=409 }
+  $STORE_IDS = @{ '柏店'=322; '津田沼店'=323; '松戸店'=324; '横浜店'=325; '中野店'=326; '町田店'=327; '千葉中央店'=328; 'お台場店'=409; '通販店'=390 }
   $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
   $s.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
   $hdr = @{ 'Accept'='application/json, text/plain, */*' }

@@ -5,8 +5,8 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-ebay-host'); if (old) old.remove();
 
-  var SHORT = { 322: '柏', 323: '津田沼', 324: '松戸', 325: '横浜', 326: '中野', 327: '町田', 328: '千葉中央', 409: 'お台場' };
-  var ORDER = [409, 322, 323, 324, 325, 326, 327, 328];
+  var SHORT = { 322: '柏', 323: '津田沼', 324: '松戸', 325: '横浜', 326: '中野', 327: '町田', 328: '千葉中央', 390: '通販', 409: 'お台場' };
+  var ORDER = [409, 322, 323, 324, 325, 326, 327, 328, 390];
   var EBAY_URL = 'https://script.google.com/macros/s/AKfycbwRTgFmVWAZdwpHO0E9GTF8rebmNEZ8yfrdF2Hi0pDWE5NYXPW3UwyfU49SevycPcIJ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var MIN_YEN = 5000;
