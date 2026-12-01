@@ -244,7 +244,8 @@
     if (/在庫移動/.test(nm)) s -= 40;
     // BOXは状態違いが別商品（《BOX状態A-》など）になっている。RECOREのグレードに合わせる
     var bm = nm.match(/《BOX状態([^》]+)》/), gl = (nfkc(g.gr).match(/(A-|B|C|D)$/) || [])[1] || '';
-    if (bm) s += (gl && bm[1] === gl) ? 30 : -25;
+    // 中古A（グレードの印なし）のBOXは通常のBOX（《BOX状態A》は使わない：2026/12/01 雄司）
+    if (bm) s += (gl && bm[1] === gl) ? 30 : (!gl ? -45 : -25);
     else if (pt.box && gl) s -= 10;
     var a = norm(pt.name), b = norm(p.item_name || p.display_name || nm);
     if (a && b) {
