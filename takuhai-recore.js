@@ -158,6 +158,12 @@
     if (cn && rno) kws.push([cn + ' ' + rno, 1]);
     kws.push([name, 1]);
     if (cn && cn !== name) kws.push([cn, 3]);
+    // 飾りの言葉（シュリンクあり・旧裏・Lv など）を外した名前と、いちばん長い言葉でも探す
+    var words = cn.split(/[\s　]+/).filter(function (t) { return t && !DECOR.test(norm(t)); });
+    var plain = words.join(' ');
+    if (plain && plain !== cn) kws.push([plain, 3]);
+    var longest = words.slice().sort(function (x, y) { return y.length - x.length; })[0];
+    if (longest && longest !== plain && longest.length >= 2) kws.push([longest, 3]);
     if (rno) kws.push([rno, 5]);
     if (no && no !== rno) kws.push([no, 5]);
     if (at) kws.push([at[0].replace(/\s/g, ''), 1]);
