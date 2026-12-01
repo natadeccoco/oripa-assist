@@ -262,6 +262,10 @@
     // 旧裏：型番が無いのでLVと「カード」カテゴリで寄せる
     if (pt.lv && /カード/.test(p.item_category_display_name || '')) { var plv = (nm.match(/LV\.?\s*(\d{1,3})/i) || [])[1]; if (plv) s += (plv === pt.lv ? 30 : -30); }
     if (pt.old && !pt.num && !/カード/.test(p.item_category_display_name || '')) s -= 40;
+    if (pt.old && !pt.num && p.item_cardnumber && p.item_cardnumber !== '-') s -= 30;
+    // 値段の近さ：RECOREの買取単価とマイカの買取価格が近い商品を少し優先（BOXとパック、PSAと素の区別に効く）
+    var bp = Number(p.buy_price) || 0, u = Number(g.u) || 0;
+    if (bp > 0 && u > 0) { var ratio = u / bp; if (ratio >= 0.5 && ratio <= 1.6) s += 15; else if (ratio > 4 || ratio < 0.25) s -= 20; }
     if (p.is_active) s += 3;
     if (p.stock_number > 0) s += 2;
     return s;
