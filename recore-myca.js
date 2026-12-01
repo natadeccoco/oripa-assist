@@ -254,6 +254,8 @@
       else { var hit = 0; for (var i = 0; i < a.length - 1; i++) if (b.indexOf(a.substr(i, 2)) >= 0) hit++; var ra = hit / Math.max(1, a.length - 1); s += Math.round(35 * ra); if (ra < 0.3) s -= 30; }
     }
     if (pt.quoted && b.indexOf(norm(pt.quoted)) >= 0) s += 25;
+    // 名前以外の言葉（ミラーの種類など）が、マイカのフル名（弁・レアリティ込み）に入っていれば少し加点
+    pt.name.split(/\s+/).forEach(function (w) { var nw = norm(w); if (nw.length >= 3 && b.indexOf(nw) < 0 && n.indexOf(nw) >= 0) s += 12; });
     if (pt.tag) { var tg = nfkc(p.item_name || p.display_name).match(/(トレーナーズ|ストレージ|サプライ)\s*【?\s*[@＠]\s*(\d+)/); if (tg && tg[1] === pt.tag.kind && tg[2] === pt.tag.price) s += 80; else s -= 100; }
     if (condOk(p, g)) s += 20; else s -= 15;
     // デッキ・セット・サプライ類なのにカード（シングル）を選ばない
