@@ -174,6 +174,7 @@
     }
     cands = cands.filter(function (p) {
       var t = nfkc(p.title);
+      if (/使用禁止/.test(t)) return false;   // RECOREで「使用禁止！」と付けた商品は候補にしない
       var isPsa = /PSA|鑑定/.test(t);
       if (psa) { if (!new RegExp('PSA\\s*' + psa + '(?!\\d)', 'i').test(t)) return false; }
       else if (isPsa) return false;
@@ -185,6 +186,11 @@
       if (nameHit) sc += 2;
       if (no) { if (tno === no) sc += 2; else if (tno) sc -= 3; }   // 番号が違うカードは下げる
       if (norm(p.title) === norm(name)) sc += 2;
+      // 「@100」などの単価付きの名前は、@の数字がぴったり同じものだけ
+      if (at) { var an = at[0].replace(/\D/g, ''); if (new RegExp('@\\s*' + an + '(?!\\d)').test(nfkc(p.title))) sc += 3; else sc -= 5; }
+      // VMAX・V・ex・GX などが見積書の名前と違うものは下げる
+      var sfx = function (x) { var m = nfkc(x).match(/(VMAX|VSTAR|V-UNION|GX|EX|ex|V)(?![A-Za-z])/); return m ? m[1].toLowerCase() : ''; };
+      if (sfx(cleanName(name)) !== sfx(cleanName(p.title))) sc -= 1;
       // BOX（シュリンクあり／なし）の見分け：見積書が「シュリンクあり」なら「シュリンク無し」の商品を下げ、BOXの商品を上げる
       var nn = nfkc(name), nt2 = nfkc(p.title);
       var shrinkYes = /シュリンク(あり|付き|付)/.test(nn), shrinkNo = /シュリンク(なし|無し|無)/.test(nn);
