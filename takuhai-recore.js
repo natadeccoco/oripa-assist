@@ -185,6 +185,15 @@
       if (nameHit) sc += 2;
       if (no) { if (tno === no) sc += 2; else if (tno) sc -= 3; }   // 番号が違うカードは下げる
       if (norm(p.title) === norm(name)) sc += 2;
+      // BOX（シュリンクあり／なし）の見分け：見積書が「シュリンクあり」なら「シュリンク無し」の商品を下げ、BOXの商品を上げる
+      var nn = nfkc(name), nt2 = nfkc(p.title);
+      var shrinkYes = /シュリンク(あり|付き|付)/.test(nn), shrinkNo = /シュリンク(なし|無し|無)/.test(nn);
+      if (shrinkYes || shrinkNo || /BOX/i.test(nn)) {
+        if (/BOX/i.test(nt2) && !/デッキビルド/.test(nt2) && !/デッキビルド/.test(nn)) sc += 1;
+        if (/【?未開封パック】?|グミ|食玩|スリーブ|ファイル/.test(nt2)) sc -= 2;
+        if (shrinkYes && /シュリンク(なし|無し|無)/.test(nt2)) sc -= 2;
+        if (shrinkNo && /シュリンク(あり|付き)/.test(nt2)) sc -= 2;
+      }
       p._score = sc;
       p._ok = no ? (tno === no && nameHit) : nameHit;   // 名前も番号も合う＝確実
     });
