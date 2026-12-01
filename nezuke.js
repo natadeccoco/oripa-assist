@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-01 版G';
+  var VERSION = '2026-12-01 版H';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -94,11 +94,14 @@
 
   /* ---------- カードラッシュ（中継から一覧を読む） ---------- */
   var rushCache = {};
+  // 2026-12-01 ラッシュの商品名は「&amp;」のような書き方のまま届く。そのままだと「ピカチュウ&ゼクロムGX」などの&入りの名前が一致せず、
+  // 全部の状態で「ラッシュにありません」になっていた（横浜・寺田さんの意見）。読む前に元の文字に戻す
+  function unent(s) { return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }); }
   async function rushList(q) {
     if (rushCache[q]) return rushCache[q];
     var p = (async function () {
       for (var a = 0; a < 2; a++) {
-        try { var j = await fetch(RUSH + encodeURIComponent(q)).then(function (r) { return r.json(); }); if (j && j.ok) return j.items || []; } catch (e) { }
+        try { var j = await fetch(RUSH + encodeURIComponent(q)).then(function (r) { return r.json(); }); if (j && j.ok) return (j.items || []).map(function (x) { x.nm = unent(x.nm); x.set = unent(x.set); return x; }); } catch (e) { }
         await new Promise(function (r) { setTimeout(r, 1200); });
       }
       throw new Error('カードラッシュを読めませんでした');
