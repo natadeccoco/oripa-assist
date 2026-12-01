@@ -206,6 +206,8 @@
     var m1 = s.match(/\[([A-Za-z0-9-]+)\]/); if (m1) exp = m1[1];
     var m2 = s.match(/\d{1,3}\/\d{1,3}\/([A-Za-z0-9-]+)\//); if (!exp && m2) exp = m2[1];
     var gm = s.match(GRADER), grade = gm ? gm[1].toUpperCase() + gm[2] : '';
+    var lvm = s.match(/LV\.?\s*(\d{1,3})/i), lv = lvm ? lvm[1] : '';
+    var old = /LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+|旧裏/i.test(s);
     var pack = /未開封パック|【パック】|1パック|パック単品|バラパック/.test(s) && !/BOX|ボックス/i.test(s);
     var box = !pack && /BOX|ボックス|シュリンク/i.test(s);
     var unopened = /未開封/.test(s) && !pack && !box;
@@ -219,7 +221,7 @@
       .replace(/LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+(-[A-Za-z0-9]+)?/ig, ' ')
       .replace(/\d{1,3}\s*\/\s*[A-Za-z0-9\/-]+/g, ' ').replace(/[A-Za-z]{2,6}#\d{1,4}/g, ' ').replace(GRADER, ' ').replace(/鑑定(済|品)?/g, ' ')
       .replace(/LV\.?\s*\d+/ig, ' ').replace(/\b1ED\)?/g, ' ').replace(/\b\d+th\/\d+\b/g, ' ').replace(/[「」『』]/g, ' ').replace(/\s+/g, ' ').trim();
-    return { num: num, exp: exp, grade: grade, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
+    return { num: num, exp: exp, grade: grade, lv: lv, old: old, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
   }
   /* 検索に使う語：日本語を含む長い語を優先（LV/HP/型番の残りなどは使わない） */
   function keyWord(pt) {
@@ -245,7 +247,8 @@
     else if (pt.box && gl) s -= 10;
     var a = norm(pt.name), b = norm(p.item_name || p.display_name || nm);
     if (a && b) {
-      if (b.indexOf(a) >= 0 || a.indexOf(b) >= 0) s += 40;
+      if (a === b) s += 50;
+      else if (b.indexOf(a) >= 0 || a.indexOf(b) >= 0) s += 40 - Math.min(15, Math.abs(b.length - a.length));
       else { var hit = 0; for (var i = 0; i < a.length - 1; i++) if (b.indexOf(a.substr(i, 2)) >= 0) hit++; var ra = hit / Math.max(1, a.length - 1); s += Math.round(35 * ra); if (ra < 0.3) s -= 30; }
     }
     if (pt.quoted && b.indexOf(norm(pt.quoted)) >= 0) s += 25;
@@ -253,9 +256,12 @@
     if (condOk(p, g)) s += 20; else s -= 15;
     // デッキ・セット・サプライ類なのにカード（シングル）を選ばない
     if (/スターター|デッキ|セット|プレイマット|スリーブ|ケース|ファイル|ローダー/.test(nfkc(g.t)) && /カード/.test(p.item_category_display_name || '')) s -= 30;
-    var isBoxP = /BOX|ボックス/i.test(nm) || /ボックス/.test(p.item_category_display_name || '');
+    var isBoxP = /BOX|ボックス/i.test(nm);   // カテゴリ「ボックス」にはパック単品も入っているので名前で判断
     if (pt.box) s += isBoxP ? 25 : -25;
     if (pt.pack) s += isBoxP ? -30 : 10;
+    // 旧裏：型番が無いのでLVと「カード」カテゴリで寄せる
+    if (pt.lv && /カード/.test(p.item_category_display_name || '')) { var plv = (nm.match(/LV\.?\s*(\d{1,3})/i) || [])[1]; if (plv) s += (plv === pt.lv ? 30 : -30); }
+    if (pt.old && !pt.num && !/カード/.test(p.item_category_display_name || '')) s -= 40;
     if (p.is_active) s += 3;
     if (p.stock_number > 0) s += 2;
     return s;
@@ -271,6 +277,7 @@
     if (!pt.num && !pt.tag) {
       if (pt.quoted) add(await search(pt.quoted));
       var w = keyWord(pt);
+      if (pt.box && (pt.quoted || w)) add(await search((pt.quoted || w) + ' BOX'));
       if (w && w !== pt.quoted) add(await search(w));
     }
     if (!list.length) { var w2 = keyWord(pt); if (w2 && w2.length > 4) add(await search(w2.slice(0, 4))); }
