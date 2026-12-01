@@ -5,7 +5,7 @@
  * 見積書には一切書き込まない。RECOREへの入力は「入力する」を押したときだけ。 */
 (function () {
   'use strict';
-  var VERSION = '2026-11-28 版C';
+  var VERSION = '2026-12-01 版C';
   var GAS = 'https://script.google.com/macros/s/AKfycbzF8w_dSwEnHnzhNUna2Q3FV9G7-U2X4z4ijguvs3kFLLK61PHc-HUXOGFm3_ZbJraeuQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var SITE_ITEMS = ['https://natadeccoco.github.io/kaitori-site/data/items.json'];
