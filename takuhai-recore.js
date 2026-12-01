@@ -75,6 +75,17 @@
   }
   function kanaTxt() { var k = (S.cs.lastKana || '') + (S.cs.firstKana || ''); return k ? '（' + k + '）' : ''; }
   function caseDate() { var t = S.cs.offeredAt || S.cs.createdAt; return t ? new Date(t * 1000) : null; }
+  /* タブの名前とRECOREのお客様が同じ人か。
+   * 2026/12/1：名字だけで判定していたため「宮崎純一様」のタブが「宮崎尚宏様」のケースで一致になっていた。
+   * → フルネームが入っていればフルネームで、名字だけ・名前だけのタブはその部分がぴったり同じときだけ一致にする */
+  function personMatch(person, cs) {
+    var L = hira(cs.lastName), F = hira(cs.firstName), LK = hira(cs.lastKana), FK = hira(cs.firstKana);
+    var full = [L + F, LK + FK, L + FK, LK + F].filter(function (k) { return k.length >= 2; });
+    if (full.some(function (k) { return person.indexOf(k) >= 0; })) return true;   // フルネーム（漢字・カナ）
+    if ([L, LK].some(function (k) { return k && person === k; })) return true;       // 名字だけのタブ
+    if ([F, FK].some(function (k) { return k && k.length >= 2 && person === k; })) return true;   // 名前だけのタブ
+    return false;
+  }
   /* 戻り値 {level:'ok'|'warn', why:[...]} */
   function nameCheck(title) {
     var cs = S.cs, why = [], ok = false;
@@ -85,10 +96,8 @@
       else why.push('タブは受付コード ' + code + ' ですが、RECOREのケースにこのコードがありません');
     }
     var person = hira(tabPerson(title));
-    var keys = [cs.lastName, cs.firstName, cs.lastKana, cs.firstKana, (cs.lastName || '') + (cs.firstName || ''), (cs.lastKana || '') + (cs.firstKana || '')]
-      .map(hira).filter(function (k) { return k.length >= 1; });
     if (person) {
-      var hit = keys.some(function (k) { return person.indexOf(k) >= 0 || (person.length >= 2 && k.indexOf(person) >= 0); });
+      var hit = personMatch(person, cs);
       if (hit) { ok = true; why.push('名前が一致：見積書「' + tabPerson(title) + '」／RECORE「' + custName() + kanaTxt() + '」'); }
       else { ok = false; why.push('名前が違います：見積書「' + tabPerson(title) + '」／RECORE「' + custName() + kanaTxt() + '」'); }
     } else if (!code) why.push('タブ名にお客様の名前がありません');
