@@ -177,7 +177,10 @@
     cands.sort(function (a, b) { return b._score - a._score; });
     var sure = cands.filter(function (p) { return p._ok; });
     row.cands = cands.slice(0, 10);
-    if (sure.length === 1 || (sure.length > 1 && sure[0]._score > sure[1]._score)) { row.pick = String(sure[0].id); row.how = 'auto'; }
+    // 決め方（2026/12/1 横浜・寺田さんの意見）：候補が1つだけ→一致／名前も番号も合う候補が1つ→一致／
+    // 同じ名前・同じ番号の候補が複数→確認／候補なし→新規登録
+    if (cands.length === 1) { row.pick = String(cands[0].id); row.how = 'auto'; }
+    else if (sure.length === 1 || (sure.length > 1 && sure[0]._score > sure[1]._score)) { row.pick = String(sure[0].id); row.how = 'auto'; }
     else if (cands.length) { row.pick = String(cands[0].id); row.how = 'choose'; }
     else { row.pick = 'new'; row.how = 'new'; }
     row.psa = psa; row.cno = no;
