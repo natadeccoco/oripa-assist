@@ -152,10 +152,11 @@
     S.supplierId = s.id;
   }
   var cache = {};
-  async function search(kw) {
+  async function search(kw, maxPages) {
     kw = nfkc(kw).trim(); if (!kw) return [];
-    var key = S.sid + '|' + kw; if (cache[key]) return cache[key];
-    // 1回200件まで（500件だとマイカが止まる）。200件ちょうど返ってきたら次の200件も取る（最大400件）
+    maxPages = maxPages || 2;
+    var key = S.sid + '|' + kw + '|' + maxPages; if (cache[key]) return cache[key];
+    // 1回200件まで（500件だとマイカが止まる）。200件ちょうど返ってきたら次の200件も取る（通常2ページ＝400件、旧裏や名前探しは最大1000件）
     // マイカの検索はたまに応答が遅い。20秒で打ち切って1回だけやり直し、それでもだめなら「検索失敗」として記録（黙って0件にしない）
     async function once(skip) {
       for (var tries = 0; tries < 2; tries++) {
@@ -168,7 +169,7 @@
       return null;
     }
     var all = [], failed = false;
-    for (var page = 0; page < 2; page++) {
+    for (var page = 0; page < maxPages; page++) {
       var got = await once(page * 200);
       if (got === null) { failed = true; break; }
       all = all.concat(got);
@@ -282,7 +283,7 @@
       if (pt.quoted) add(await search(pt.quoted));
       var w = keyWord(pt);
       if (pt.box && (pt.quoted || w)) add(await search((pt.quoted || w) + ' BOX'));
-      if (w && w !== pt.quoted) add(await search(w));
+      if (w && w !== pt.quoted) add(await search(w, pt.old ? 5 : 2));   // 旧裏は同名カードが多いので深く探す
     }
     if (!list.length) { var w2 = keyWord(pt); if (w2 && w2.length > 4) add(await search(w2.slice(0, 4))); }
     function isLearned(p) { return learned && learned.full && nfkc(fullName(p)) === nfkc(learned.full) && condOk(p, g); }
@@ -291,7 +292,7 @@
     // 型番だけだと候補が多すぎて目当てが漏れることがある → 名前でも探す
     if ((!list.length || list[0]._s < 90) && pt.num) {
       var nmKw = keyWord(pt);
-      if (nmKw) { add(await search(nmKw)); rescore(); }
+      if (nmKw) { add(await search(nmKw, 4)); rescore(); }
     }
     row.cands = list.slice(0, 25);
     row.pick = row.cands[0] || null;
