@@ -68,6 +68,9 @@ function hanbaiPost(d) {
   var msg = '【販売価格 承認依頼】' + d.store + '店　依頼者：' + d.requester + '\n依頼番号：' + id + '\n' + lines.length + '枚・販売価格 合計 ' + hbYen(total) +
     (d.comment ? '\nコメント：' + d.comment : '') + '\n\n' + body;
   kSplit(msg).forEach(function (x) { send(ch, { type: 'text', text: x }); });
+  (d.images || []).slice(0, 5).forEach(function (b64, k) { // 2026-12-01 カード画像つきの承認表（ツールで作った画像）
+    for (var t = 0; t < 2; t++) { try { send(ch, { type: 'image', fileId: uploadImage(b64, 'hanbai_' + id + '_' + (k + 1) + '.jpg') }); break; } catch (e) { console.error(e); Utilities.sleep(1500); } }
+  });
   send(ch, { type: 'button_template', contentText: '依頼番号 ' + id + '（' + d.store + '店・' + lines.length + '枚・' + hbYen(total) + '）の販売価格をまとめて承認しますか？',
     actions: [{ type: 'message', label: '承認する', text: '承認する（' + id + '）', postback: 'happrove:' + id },
               { type: 'message', label: '差し戻す', text: '差し戻す（' + id + '）', postback: 'hreject:' + id }] });

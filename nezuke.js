@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-11-28 版F';
+  var VERSION = '2026-12-01 版G';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -486,6 +486,50 @@
     $('#go').disabled = (!t.length && !same.length) || !!bad.length || busy || S.busy;
   }
 
+  /* ---------- 承認依頼の画像（LINE WORKSに文章といっしょに送る） ---------- */
+  function hbLoadImg(u) {
+    if (!u) return Promise.resolve(null);
+    return fetch(GAS + '?action=img&u=' + encodeURIComponent(u)).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) return null;
+      return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = 'data:' + j.mime + ';base64,' + j.b64; });
+    }).catch(function () { return null; });
+  }
+  async function hbImages(lines, head) { // カード画像つきの承認表（12枚ずつ1枚の画像）
+    var imgs = await Promise.all(lines.map(function (c) { return Promise.race([hbLoadImg(c.img), new Promise(function (r) { setTimeout(function () { r(null); }, 15000); })]); }));
+    var PER = 12, out = [];
+    for (var p = 0; p * PER < lines.length; p++) out.push(hbDraw(lines.slice(p * PER, p * PER + PER), imgs.slice(p * PER, p * PER + PER), head, p + 1, Math.ceil(lines.length / PER)));
+    return out;
+  }
+  function hbDraw(list, imgs, head, pg, np) {
+    var COLS = Math.min(4, Math.max(2, list.length)), CW = 240, CH = 470, GAP = 12, PAD = 24, W = PAD * 2 + COLS * CW + (COLS - 1) * GAP;
+    var rows = Math.ceil(list.length / COLS), HEAD = 110, H = HEAD + PAD + rows * (CH + GAP) + 12;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var c = cv.getContext('2d');
+    var F = '"Hiragino Sans","Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
+    function fit(s, w) { s = String(s || ''); if (c.measureText(s).width <= w) return s; while (s.length > 1 && c.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
+    function wrap2(s, w) { s = String(s || ''); if (c.measureText(s).width <= w) return [s]; var k = s.length; while (k > 1 && c.measureText(s.slice(0, k)).width > w) k--; return [s.slice(0, k), fit(s.slice(k), w)]; }
+    c.fillStyle = '#f6f5f2'; c.fillRect(0, 0, W, H); c.fillStyle = '#1f1d1a'; c.fillRect(0, 0, W, HEAD - 8); c.textBaseline = 'top';
+    c.fillStyle = '#e8c23a'; c.font = 'bold 30px ' + F; c.fillText(fit(head.title + (np > 1 ? '　（' + pg + '/' + np + '枚目）' : ''), W - PAD * 2), PAD, 14);
+    c.fillStyle = '#fff'; c.font = 'bold 18px ' + F; c.fillText(fit(head.sub, W - PAD * 2), PAD, 60);
+    list.forEach(function (m, i) {
+      var x = PAD + (i % COLS) * (CW + GAP), y = HEAD + PAD - 8 + Math.floor(i / COLS) * (CH + GAP);
+      c.fillStyle = '#fff'; c.fillRect(x, y, CW, CH); c.strokeStyle = '#e1ddd3'; c.lineWidth = 2; c.strokeRect(x, y, CW, CH);
+      var im = imgs[i], ih = 230;
+      if (im) { var r = Math.min((CW - 16) / im.width, ih / im.height), dw = im.width * r, dh = im.height * r; c.drawImage(im, x + (CW - dw) / 2, y + 10 + (ih - dh) / 2, dw, dh); }
+      else { c.fillStyle = '#eee'; c.fillRect(x + 8, y + 10, CW - 16, ih); c.fillStyle = '#999'; c.font = '14px ' + F; c.fillText('画像なし', x + CW / 2 - 28, y + 120); }
+      var ty = y + 250, kind = (m.kind || '') + (m.grade || '');
+      c.font = 'bold 15px ' + F; c.fillStyle = /PSA/.test(kind) ? '#2952a3' : '#666'; c.fillText(fit((kind ? kind + '　' : '') + (m.cond || m.condLabel || ''), CW - 16), x + 8, ty);
+      c.fillStyle = '#1f1d1a'; c.font = 'bold 15px ' + F; wrap2(String(m.name || '').replace(/《[^》]*》/g, ''), CW - 16).forEach(function (l, k) { c.fillText(l, x + 8, ty + 20 + k * 19); });
+      c.font = '15px ' + F; c.fillStyle = '#666'; c.fillText(fit('今 ' + yen(m.now), CW - 16), x + 8, ty + 64);
+      c.font = 'bold 26px ' + F; c.fillStyle = '#c8102e'; c.fillText(fit('→ ' + yen(m.price), CW - 16), x + 8, ty + 84);
+      var mg = m.price > 0 && m.cost > 0 ? (m.price - m.cost) / m.price : null;
+      c.font = 'bold 15px ' + F; c.fillStyle = mg != null && mg < 0.1 ? '#c8102e' : '#1f1d1a';
+      c.fillText(fit(m.cost ? '原価 ' + yen(m.cost) + '　粗利 ' + Math.round(mg * 1000) / 10 + '%' : '原価 不明', CW - 16), x + 8, ty + 120);
+      c.font = '14px ' + F; c.fillStyle = '#15803d'; var ry = ty + 144;
+      (m.refs || []).slice(0, 3).forEach(function (t) { c.fillText(fit(t, CW - 16), x + 8, ry); ry += 19; });
+    });
+    return cv.toDataURL('image/jpeg', 0.8).split(',')[1];
+  }
+
   /* ---------- マイカに反映・承認を依頼 ---------- */
   async function putPrice(pid, price) {
     await api('/api/store/' + S.sid + '/product/' + pid, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ specific_sell_price: price }) });
@@ -531,6 +575,17 @@
             source: (c.manual ? '手入力' : '自動（' + (c.how || '') + '）') + (c.ref && c.ref.price ? '／ラッシュ' + c.ref.use + ' ' + yen(c.ref.price) : ''),
             low: c.snk ? c.snk.min || '' : '', last: c.snk ? c.snk.price || '' : '', url: (c.snk && c.snk.url) || (c.ref && c.ref.url) || '' };
         }) };
+        try { // カード画像つきの承認表（画像が作れなくても文章だけで依頼する）
+          out.innerHTML = '<div class="st wait">承認依頼の画像を作っています…</div>';
+          body.images = await hbImages(ap.map(function (c) {
+            var refs = [];
+            if (c.ref && c.ref.price) refs.push('ラッシュ' + c.ref.use + ' ' + yen(c.ref.price));
+            if (c.kind === 'PSA' && c.snk && (c.snk.min || c.snk.price)) refs.push('スニダン 最安' + (c.snk.min ? yen(c.snk.min) : 'なし') + '／取引' + (c.snk.price ? yen(c.snk.price) : 'なし'));
+            if (c.psa && (c.psa.min || c.psa.price)) refs.push('PSA10 最安' + (c.psa.min ? yen(c.psa.min) : 'なし') + '／取引' + (c.psa.price ? yen(c.psa.price) : 'なし'));
+            if (c.psa9 && (c.psa9.min || c.psa9.price)) refs.push('PSA9 最安' + (c.psa9.min ? yen(c.psa9.min) : 'なし') + '／取引' + (c.psa9.price ? yen(c.psa9.price) : 'なし'));
+            return { img: c.img, name: c.name, kind: c.kind, grade: c.grade, cond: c.condLabel, now: c.now, price: c.price, cost: c.cost, refs: refs };
+          }), { title: SHORT[S.sid] + '店　販売価格の承認依頼', sub: '依頼者 ' + staff + '　' + ap.length + '枚' + (S.tx ? '　買取 受付' + (S.tx.reception_number || '') : '') });
+        } catch (e) { body.images = []; }
         var j = await fetch(GAS, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
         if (!j.ok) throw new Error(j.error || '送信できませんでした');
         var pend = store('ndk_nezuke_pend') || {};
