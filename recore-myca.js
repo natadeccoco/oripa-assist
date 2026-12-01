@@ -156,16 +156,25 @@
     kw = nfkc(kw).trim(); if (!kw) return [];
     var key = S.sid + '|' + kw; if (cache[key]) return cache[key];
     // 1回200件まで（500件だとマイカが止まる）。200件ちょうど返ってきたら次の200件も取る（最大400件）
-    var all = [];
-    for (var page = 0; page < 2; page++) {
-      var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 15000), j;
-      try {
-        var r = await fetch('/api/store/' + S.sid + '/product?display_name=' + encodeURIComponent(kw) + '&take=200&skip=' + (page * 200), { credentials: 'include', signal: ctl.signal });
-        j = r.ok ? await r.json() : { products: [] };
-      } catch (e) { j = { products: [] }; } finally { clearTimeout(tm); }
-      all = all.concat(j.products || []);
-      if ((j.products || []).length < 200) break;
+    // マイカの検索はたまに応答が遅い。20秒で打ち切って1回だけやり直し、それでもだめなら「検索失敗」として記録（黙って0件にしない）
+    async function once(skip) {
+      for (var tries = 0; tries < 2; tries++) {
+        var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 20000);
+        try {
+          var r = await fetch('/api/store/' + S.sid + '/product?display_name=' + encodeURIComponent(kw) + '&take=200&skip=' + skip, { credentials: 'include', signal: ctl.signal });
+          if (r.ok) return (await r.json()).products || [];
+        } catch (e) { } finally { clearTimeout(tm); }
+      }
+      return null;
     }
+    var all = [], failed = false;
+    for (var page = 0; page < 2; page++) {
+      var got = await once(page * 200);
+      if (got === null) { failed = true; break; }
+      all = all.concat(got);
+      if (got.length < 200) break;
+    }
+    if (failed) { S.searchFailed = true; return all.filter(function (p) { return !p.deleted; }); }
     return (cache[key] = all.filter(function (p) { return !p.deleted; }));
   }
 
@@ -188,6 +197,7 @@
     var w = condWanted(g);
     return /^状態/.test(n) ? n === w.card : n === w.other;
   }
+  var GRADER = /(PSA|ARS|BGS|CGC)\s*(\d{1,2}(?:\.5)?)/i;
   function parseTitle(t) {
     var s = nfkc(t);
     var num = (s.match(/[A-Za-z]{2,6}#\d{1,4}/) || s.match(/(\d{1,3})\s*\/\s*([A-Za-z]*-?[A-Za-z0-9]+)/) || [])[0] || '';
@@ -195,26 +205,39 @@
     var exp = '';
     var m1 = s.match(/\[([A-Za-z0-9-]+)\]/); if (m1) exp = m1[1];
     var m2 = s.match(/\d{1,3}\/\d{1,3}\/([A-Za-z0-9-]+)\//); if (!exp && m2) exp = m2[1];
-    var psa = (s.match(/PSA\s*(\d{1,2})/i) || [])[1] || '';
-    var unopened = /未開封/.test(s);
-    var trainer = (s.match(/(ポケモン\/)?トレーナーズ【@\d+】|ストレージ[@＠]\d+/) || [])[0] || '';
-    var quoted = (s.match(/「([^」]+)」/) || [])[1] || '';
-    var name = s.replace(/ポケモンカードゲーム|スカーレット\s*&\s*バイオレット|ソード\s*&\s*シールド|サン\s*&\s*ムーン|\bMEGA\b|強化拡張パック|拡張パック|ハイクラスパック|スペシャルパック|グレード別\s*グロス/g, ' ')
-      .replace(/【[^】]*】|\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|（[^）]*）/g, ' ')
-      .replace(/\d{1,3}\s*\/\s*[A-Za-z0-9\/-]+/g, ' ').replace(/[A-Za-z]{2,6}#\d{1,4}/g, ' ').replace(/PSA\s*\d+/ig, ' ')
-      .replace(/LV\.?\s*\d+/ig, ' ').replace(/\b1ED\)?/g, ' ').replace(/\b\d+th\/\d+\b/g, ' ').trim();
-    return { num: num, exp: exp, psa: psa, unopened: unopened, trainer: trainer, quoted: quoted, name: name, box: /BOX|ボックス/i.test(s) };
+    var gm = s.match(GRADER), grade = gm ? gm[1].toUpperCase() + gm[2] : '';
+    var pack = /未開封パック|【パック】|1パック|パック単品|バラパック/.test(s) && !/BOX|ボックス/i.test(s);
+    var box = !pack && /BOX|ボックス|シュリンク/i.test(s);
+    var unopened = /未開封/.test(s) && !pack && !box;
+    var overseas = /英語版|海外版|英語|中国語|韓国語/.test(s);
+    // 値段で決まる札（トレーナーズ・ストレージ・サプライ）
+    var tm = s.match(/(トレーナーズ|ストレージ|サプライ)\s*【?\s*[@＠]\s*(\d+)/);
+    var tag = tm ? { kind: tm[1], price: tm[2] } : null;
+    var quoted = (s.match(/[「『]([^」』]+)[」』]/) || [])[1] || '';
+    var name = s.replace(/ポケモンカードゲーム|ポケモンSV|スカーレット\s*&\s*バイオレット|ソード\s*&\s*シールド|サン\s*&\s*ムーン|\bMEGA\b|強化拡張パック|拡張パックデラックス|拡張パック|ハイクラスパック|スペシャルパック|グレード別\s*グロス|シュリンク(あり|付き?|なし)?|英語版|海外版/g, ' ')
+      .replace(/【[^】]*】|\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|（[^）]*）|〔[^〕]*〕/g, ' ')
+      .replace(/LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+(-[A-Za-z0-9]+)?/ig, ' ')
+      .replace(/\d{1,3}\s*\/\s*[A-Za-z0-9\/-]+/g, ' ').replace(/[A-Za-z]{2,6}#\d{1,4}/g, ' ').replace(GRADER, ' ').replace(/鑑定(済|品)?/g, ' ')
+      .replace(/LV\.?\s*\d+/ig, ' ').replace(/\b1ED\)?/g, ' ').replace(/\b\d+th\/\d+\b/g, ' ').replace(/[「」『』]/g, ' ').replace(/\s+/g, ' ').trim();
+    return { num: num, exp: exp, grade: grade, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
+  }
+  /* 検索に使う語：日本語を含む長い語を優先（LV/HP/型番の残りなどは使わない） */
+  function keyWord(pt) {
+    var ws = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2 && !/^(BOX|ボックス|未開封|パック|セット)$/i.test(x); });
+    ws.sort(function (a, b) { var ja = /[ぁ-んァ-ヶ一-龠]/.test(a) ? 1 : 0, jb = /[ぁ-んァ-ヶ一-龠]/.test(b) ? 1 : 0; return (jb - ja) || (b.length - a.length); });
+    return ws[0] || '';
   }
   function score(p, g, pt) {
     var nm = nfkc(fullName(p)), n = norm(nm), s = 0;
     var cn = nfkc(p.item_cardnumber || '').replace(/\s/g, '').toLowerCase();
     if (pt.num) { var pn = pt.num.toLowerCase(); if (cn && cn === pn) s += 45; else if (cn && (cn.indexOf(pn) === 0 || pn.indexOf(cn) === 0)) s += 35; else if (nm.replace(/\s/g, '').toLowerCase().indexOf(pn) >= 0) s += 40; else s -= 20; }
     if (pt.exp) { var pe = norm(pt.exp); if (norm(p.item_expansion || '') === pe) s += 25; else if (n.indexOf(pe) >= 0) s += 20; else s -= 10; }
-    if (pt.psa) s += (nm.indexOf('PSA' + pt.psa) >= 0 ? 30 : -60); else if (/PSA/.test(nm)) s -= 60;
+    var pg = nm.match(GRADER), pgs = pg ? pg[1].toUpperCase() + pg[2] : '';
+    if (pt.grade) s += (pgs === pt.grade ? 40 : -60); else if (pgs) s -= 60;
     if (pt.unopened) s += (/未開封/.test(nm) ? 15 : -10); else if (/未開封/.test(nm)) s -= 40;
     // 《…》の付き物（未開封・PSA・BOX状態以外）がRECOREの名前に無ければ別物とみなす
-    (nm.match(/《[^》]+》/g) || []).forEach(function (mk) { if (!/未開封|PSA|BOX状態/.test(mk) && norm(g.t).indexOf(norm(mk)) < 0) s -= 40; });
-    if (/海外版/.test(nm)) s -= 30;
+    (nm.match(/《[^》]+》/g) || []).forEach(function (mk) { if (!/未開封|PSA|ARS|BGS|CGC|BOX状態/.test(mk) && norm(g.t).indexOf(norm(mk)) < 0) s -= 40; });
+    if (pt.overseas) s += (/海外版|英語/.test(nm) ? 30 : -30); else if (/海外版/.test(nm)) s -= 30;
     if (/在庫移動/.test(nm)) s -= 40;
     // BOXは状態違いが別商品（《BOX状態A-》など）になっている。RECOREのグレードに合わせる
     var bm = nm.match(/《BOX状態([^》]+)》/), gl = (nfkc(g.gr).match(/(A-|B|C|D)$/) || [])[1] || '';
@@ -226,37 +249,43 @@
       else { var hit = 0; for (var i = 0; i < a.length - 1; i++) if (b.indexOf(a.substr(i, 2)) >= 0) hit++; var ra = hit / Math.max(1, a.length - 1); s += Math.round(35 * ra); if (ra < 0.3) s -= 30; }
     }
     if (pt.quoted && b.indexOf(norm(pt.quoted)) >= 0) s += 25;
-    if (pt.trainer) { var tn = norm(p.item_name || p.display_name), tw = norm(pt.trainer).replace(/^ポケモン/, ''); if (tn === tw || tn === 'ポケモン' + tw) s += 60; else s -= 100; }
+    if (pt.tag) { var tg = nfkc(p.item_name || p.display_name).match(/(トレーナーズ|ストレージ|サプライ)\s*【?\s*[@＠]\s*(\d+)/); if (tg && tg[1] === pt.tag.kind && tg[2] === pt.tag.price) s += 80; else s -= 100; }
     if (condOk(p, g)) s += 20; else s -= 15;
-    if (pt.box) { if (/BOX|ボックス/i.test(nm) || /ボックス/.test(p.item_category_display_name || '')) s += 15; else s -= 15; }
+    // デッキ・セット・サプライ類なのにカード（シングル）を選ばない
+    if (/スターター|デッキ|セット|プレイマット|スリーブ|ケース|ファイル|ローダー/.test(nfkc(g.t)) && /カード/.test(p.item_category_display_name || '')) s -= 30;
+    var isBoxP = /BOX|ボックス/i.test(nm) || /ボックス/.test(p.item_category_display_name || '');
+    if (pt.box) s += isBoxP ? 25 : -25;
+    if (pt.pack) s += isBoxP ? -30 : 10;
     if (p.is_active) s += 3;
     if (p.stock_number > 0) s += 2;
     return s;
   }
   async function matchRow(row) {
     var g = row.g, pt = parseTitle(g.t), list = [], seen = {};
+    S.searchFailed = false; row.err = '';
     function add(arr) { arr.forEach(function (p) { if (!seen[p.id]) { seen[p.id] = 1; list.push(p); } }); }
     var learned = lsGet(LS_MAP, {})[g.pc];   // {kw, full}
     if (learned && learned.kw) add(await search(learned.kw));
-    if (pt.trainer) { var tv = pt.trainer.match(/@\d+/); add(await search(tv ? tv[0] + '】' : pt.trainer)); }
+    if (pt.tag) { add(await search(pt.tag.kind === 'トレーナーズ' ? '@' + pt.tag.price + '】' : pt.tag.kind)); }
     if (pt.num) add(await search(pt.num.replace(/-.*$/, '')));
-    if (!pt.num && !pt.trainer) {
-      if (pt.quoted) add(await search(pt.quoted + (pt.box ? ' BOX' : '')));
-      if (list.length < 3 && pt.quoted) add(await search(pt.quoted));
-      if (list.length < 3) { var w = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2 && !/^(BOX|ボックス|未開封|シュリンク付き?)$/i.test(x); }).sort(function (a, b) { return b.length - a.length; })[0]; if (w) add(await search(w)); }
+    if (!pt.num && !pt.tag) {
+      if (pt.quoted) add(await search(pt.quoted));
+      var w = keyWord(pt);
+      if (w && w !== pt.quoted) add(await search(w));
     }
-    if (!list.length && pt.name) add(await search(pt.name.slice(0, 12)));
+    if (!list.length) { var w2 = keyWord(pt); if (w2 && w2.length > 4) add(await search(w2.slice(0, 4))); }
     function isLearned(p) { return learned && learned.full && nfkc(fullName(p)) === nfkc(learned.full) && condOk(p, g); }
     function rescore() { list.forEach(function (p) { p._s = score(p, g, pt); if (isLearned(p)) p._s += 60; }); list.sort(function (a, b) { return b._s - a._s; }); }
     rescore();
     // 型番だけだと候補が多すぎて目当てが漏れることがある → 名前でも探す
     if ((!list.length || list[0]._s < 90) && pt.num) {
-      var nmKw = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2; }).sort(function (a, b) { return b.length - a.length; })[0];
+      var nmKw = keyWord(pt);
       if (nmKw) { add(await search(nmKw)); rescore(); }
     }
     row.cands = list.slice(0, 25);
     row.pick = row.cands[0] || null;
     var top = row.cands[0], second = row.cands[1];
+    if (S.searchFailed && (!top || top._s < 75)) row.err = 'マイカの検索が応答しませんでした。右の検索欄で探し直してください';
     if (!top) row.st = 'ng';
     else if (isLearned(top) || (top._s >= 75 && (!second || top._s - second._s >= 15) && condOk(top, g))) row.st = 'ok';
     else row.st = 'ch';
@@ -279,6 +308,7 @@
   function label(p) { return fullName(p) + (condName(p) ? '［' + condName(p) + '］' : '') + (p.is_active ? '' : '（非表示）') + '　在庫' + (p.stock_number || 0); }
   function chip(r) {
     if (!r.use) return '<span class="chip sk">移さない</span>';
+    if (r.err && (!r.pick || r.st !== 'ok')) return '<span class="chip ng" title="' + esc(r.err) + '">⚠️ 検索失敗</span>';
     if (!r.pick) return '<span class="chip ng">❌ 見つからない</span>';
     return r.st === 'ok' ? '<span class="chip ok">✅ 一致</span>' : '<span class="chip ch">⚠️ 確認</span>';
   }
