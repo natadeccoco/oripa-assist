@@ -22,7 +22,7 @@
   function yen(n) { return '¥' + Math.round(Number(n) || 0).toLocaleString(); }
   function nfkc(s) { return String(s == null ? '' : s).normalize('NFKC'); }
   function norm(s) {
-    return nfkc(s).toLowerCase()
+    return nfkc(s).replace(/モンボ(?!ール)/g, 'モンスターボール').replace(/マスボ(?!ール)/g, 'マスターボール').toLowerCase()
       .replace(/グレード別\s*グロス|グロス/g, '')
       .replace(/ポケモンカードゲーム|スカーレット&バイオレット|ソード&シールド|サン&ムーン|強化拡張パック|拡張パック|ハイクラスパック/g, '')
       .replace(/[\s　【】\[\]{}()（）「」『』〔〕《》<>・,、。:：\/]/g, '')
@@ -258,7 +258,7 @@
     if (condOk(p, g)) s += 20; else s -= 15;
     // デッキ・セット・サプライ類なのにカード（シングル）を選ばない
     if (/スターター|デッキ|セット|プレイマット|スリーブ|ケース|ファイル|ローダー/.test(nfkc(g.t)) && /カード/.test(p.item_category_display_name || '')) s -= 30;
-    var isBoxP = /BOX|ボックス/i.test(nm);   // カテゴリ「ボックス」にはパック単品も入っているので名前で判断
+    var isBoxP = /BOX|ボックス/i.test(nm.replace(/《[^》]*》/g, ''));   // 《BOX状態A》の「BOX」は数えない   // カテゴリ「ボックス」にはパック単品も入っているので名前で判断
     if (pt.box) s += isBoxP ? 25 : -25;
     if (pt.pack) s += isBoxP ? -30 : 10;
     // 旧裏：型番が無いのでLVと「カード」カテゴリで寄せる
