@@ -451,7 +451,7 @@ function kSnkrPsa10(n, grade) { // grade：10（既定）か 9。スニダンの
   grade = grade === 9 ? 9 : 10; var cid = grade === 9 ? 23 : 22;
   var md = kSnkrModel(n); if (!md) return { price: 0, why: '型番がわかりません' };
   var mir = /ミラー|mirror/i.test(String(n)); // ミラーかどうか（同じ型番でノーマルとミラーが別の商品になっている）
-  var key = 'snk6_' + (md.set + '_' + md.no + '_' + md.tot + (mir ? '_m' : '') + (grade === 9 ? '_g9' : '')).toLowerCase(), c = CacheService.getScriptCache(), hit = c.get(key);
+  var key = 'snk7_' + (md.set + '_' + md.no + '_' + md.tot + (mir ? '_m' : '') + (grade === 9 ? '_g9' : '')).toLowerCase(), c = CacheService.getScriptCache(), hit = c.get(key);
   if (hit) return JSON.parse(hit);
   var no3 = ('00' + md.no).slice(-3), setN = md.set.replace(/-/g, '').toLowerCase(), out = { price: 0, why: 'スニダンに見つかりません' };
   var tag = '[' + (md.set + md.no).toLowerCase().replace(/\s+/g, ''), tagR = '[' + (md.no + md.set).toLowerCase() + ']', cname = kSnkrCardName(n);
@@ -471,6 +471,12 @@ function kSnkrPsa10(n, grade) { // grade：10（既定）か 9。スニダンの
       // 型番（セット＋番号）が合うカードだけ使う。スニダンの型番が通し番号などで合わないときは、商品名の「[S9a 084/067]」「[S-P 340]」で確かめる
       var nmN = nm.toLowerCase().replace(/\s+/g, '');
       var byName = nmN.indexOf(tag + '/') >= 0 || nmN.indexOf(tag + ']') >= 0 || nmN.indexOf(tagR) >= 0; // 「[323 S-P]」のように番号が先の登録もある
+      // 2026-12-01 スニダンが弾の記号に枝番を付けて登録しているもの（サナ「[XY-BEST 185/171]」、XY5「[XY5-T]/[XY5-G]」、XY8「[XY8-B]/[XY8-R]」、XY11「[XY11-1]/[XY11-2]」）。
+      // 2種同時発売の弾は同じ番号で別のカードがあるので、番号・総数に加えてカード名まで一致したときだけ使う
+      if (!byName && md.tot && cname) {
+        var nmK = nm.normalize('NFKC').toLowerCase().replace(/\s+/g, ''), cnK = cname.toLowerCase().replace(/\s+/g, '');
+        byName = new RegExp('\\[' + md.set.toLowerCase().replace(/[-+]/g, '\\$&') + '-[a-z0-9]+' + no3 + '/' + String(md.tot).toLowerCase() + '\\]').test(nmK) && nmK.indexOf(cnK) >= 0;
+      }
       if (pk === setN + no3 || (pk === setN && nm.indexOf(no3 + '/') >= 0) || byName) hits.push({ id: ids[i], mir: /mirror|ミラー/i.test(nm), img: img, nm: String(ap.localizedName || ap.name || nm).slice(0, 80) });
     }
   }
