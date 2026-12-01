@@ -6,7 +6,7 @@
  * RECOREには何も書き込まない。マイカへの書き込みは「マイカに登録」を押したときだけ。 */
 (function () {
   'use strict';
-  var VERSION = '2026-11-28 版A';
+  var VERSION = '2026-12-01 版B';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var FB_TOOL = 'RECORE→マイカ在庫移し';
   var MYCA_URL = 'https://pos.mycalinks.com/auth/arrival';
@@ -155,12 +155,18 @@
   async function search(kw) {
     kw = nfkc(kw).trim(); if (!kw) return [];
     var key = S.sid + '|' + kw; if (cache[key]) return cache[key];
-    var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 12000), j;
-    try {
-      var r = await fetch('/api/store/' + S.sid + '/product?display_name=' + encodeURIComponent(kw) + '&take=60', { credentials: 'include', signal: ctl.signal });
-      j = r.ok ? await r.json() : { products: [] };
-    } catch (e) { j = { products: [] }; } finally { clearTimeout(tm); }
-    return (cache[key] = (j.products || []).filter(function (p) { return !p.deleted; }));
+    // 1回200件まで（500件だとマイカが止まる）。200件ちょうど返ってきたら次の200件も取る（最大400件）
+    var all = [];
+    for (var page = 0; page < 2; page++) {
+      var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 15000), j;
+      try {
+        var r = await fetch('/api/store/' + S.sid + '/product?display_name=' + encodeURIComponent(kw) + '&take=200&skip=' + (page * 200), { credentials: 'include', signal: ctl.signal });
+        j = r.ok ? await r.json() : { products: [] };
+      } catch (e) { j = { products: [] }; } finally { clearTimeout(tm); }
+      all = all.concat(j.products || []);
+      if ((j.products || []).length < 200) break;
+    }
+    return (cache[key] = all.filter(function (p) { return !p.deleted; }));
   }
 
   /* ---------- 照合 ---------- */
@@ -205,7 +211,9 @@
     if (pt.num) { var pn = pt.num.toLowerCase(); if (cn && cn === pn) s += 45; else if (cn && (cn.indexOf(pn) === 0 || pn.indexOf(cn) === 0)) s += 35; else if (nm.replace(/\s/g, '').toLowerCase().indexOf(pn) >= 0) s += 40; else s -= 20; }
     if (pt.exp) { var pe = norm(pt.exp); if (norm(p.item_expansion || '') === pe) s += 25; else if (n.indexOf(pe) >= 0) s += 20; else s -= 10; }
     if (pt.psa) s += (nm.indexOf('PSA' + pt.psa) >= 0 ? 30 : -60); else if (/PSA/.test(nm)) s -= 60;
-    if (pt.unopened) s += (/未開封/.test(nm) ? 15 : -10); else if (/未開封/.test(nm)) s -= 20;
+    if (pt.unopened) s += (/未開封/.test(nm) ? 15 : -10); else if (/未開封/.test(nm)) s -= 40;
+    // 《…》の付き物（未開封・PSA・BOX状態以外）がRECOREの名前に無ければ別物とみなす
+    (nm.match(/《[^》]+》/g) || []).forEach(function (mk) { if (!/未開封|PSA|BOX状態/.test(mk) && norm(g.t).indexOf(norm(mk)) < 0) s -= 40; });
     if (/海外版/.test(nm)) s -= 30;
     if (/在庫移動/.test(nm)) s -= 40;
     // BOXは状態違いが別商品（《BOX状態A-》など）になっている。RECOREのグレードに合わせる
@@ -218,7 +226,7 @@
       else { var hit = 0; for (var i = 0; i < a.length - 1; i++) if (b.indexOf(a.substr(i, 2)) >= 0) hit++; var ra = hit / Math.max(1, a.length - 1); s += Math.round(35 * ra); if (ra < 0.3) s -= 30; }
     }
     if (pt.quoted && b.indexOf(norm(pt.quoted)) >= 0) s += 25;
-    if (pt.trainer) { var tn = norm(p.item_name || p.display_name), tw = norm(pt.trainer).replace(/^ポケモン/, ''); if (tn === tw || tn === 'ポケモン' + tw) s += 60; }
+    if (pt.trainer) { var tn = norm(p.item_name || p.display_name), tw = norm(pt.trainer).replace(/^ポケモン/, ''); if (tn === tw || tn === 'ポケモン' + tw) s += 60; else s -= 100; }
     if (condOk(p, g)) s += 20; else s -= 15;
     if (pt.box) { if (/BOX|ボックス/i.test(nm) || /ボックス/.test(p.item_category_display_name || '')) s += 15; else s -= 15; }
     if (p.is_active) s += 3;
@@ -230,7 +238,7 @@
     function add(arr) { arr.forEach(function (p) { if (!seen[p.id]) { seen[p.id] = 1; list.push(p); } }); }
     var learned = lsGet(LS_MAP, {})[g.pc];   // {kw, full}
     if (learned && learned.kw) add(await search(learned.kw));
-    if (pt.trainer) add(await search(pt.trainer));
+    if (pt.trainer) { var tv = pt.trainer.match(/@\d+/); add(await search(tv ? tv[0] + '】' : pt.trainer)); }
     if (pt.num) add(await search(pt.num.replace(/-.*$/, '')));
     if (!pt.num && !pt.trainer) {
       if (pt.quoted) add(await search(pt.quoted + (pt.box ? ' BOX' : '')));
