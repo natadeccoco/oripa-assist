@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-01 版H';
+  var VERSION = '2026-12-02 版I';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -228,8 +228,9 @@
     for (var i = 0; i < count; i++) lp.pushQueue({ template: 'product', data: pid, meta: { isFirstStock: i === 0 && stock === count, isManual: true } });
   }
   function wantLabel() { var v = store('ndk_nezuke_label'); return v == null ? true : !!v; }
-  function lineNeed(c) { return !c.state && !c.loading && c.price > 0 && c.price !== c.now && needApproval(c); } // 承認が必要な行（薄い黄色）
-  function needApproval(c) { return Math.max(c.price || 0, c.now) >= LINE; }
+  function lineNeed(c) { return !c.state && !c.loading && c.price > 0 && (c.price !== c.now || c.forceAp) && needApproval(c); } // 承認が必要な行（薄い黄色）
+  // 5万円以上は必ず承認。ルールでは要らなくても「承認を取る」にチェックすれば承認を取れる（2026-12-02 雄司さん）
+  function needApproval(c) { return !!c.forceAp || Math.max(c.price || 0, c.now) >= LINE; }
 
   /* ---------- 画面 ---------- */
   var host = document.createElement('div'); host.id = 'ndk-nezuke-host';
@@ -432,7 +433,9 @@
   function lineHtml(c) {
     var h = '<div class="line' + (lineNeed(c) ? ' need' : '') + '" data-line="' + c.id + '"><div class="it">' + (c.img ? '<img src="' + esc(c.img) + '">' : '<span class="noimg"></span>') +
       '<div class="g"><div class="n">' + esc(c.name) + '</div><div class="m">' + pill(c) + (c.condLabel ? esc(c.condLabel) + '　' : '') + '在庫 ' + c.stock + '　今 ' + yen(c.now) + '　原価 ' + (c.cost ? yen(c.cost) + '<small>（' + c.costFrom + '）</small>' : '不明') + '</div></div>' +
-      '<label class="nl"><input type="checkbox" data-nl="' + c.id + '"' + (c.nolabel ? ' checked' : '') + '> ラベルを印刷しない</label></div>';
+      '<div style="display:flex;flex-direction:column;gap:4px;flex:none">' +
+      (Math.max(c.price || 0, c.now) >= LINE ? '<span class="nl" style="color:#7a5b00">承認が必要（5万円以上）</span>' : '<label class="nl"><input type="checkbox" data-ap="' + c.id + '"' + (c.forceAp ? ' checked' : '') + '> 承認を取る</label>') +
+      '<label class="nl"><input type="checkbox" data-nl="' + c.id + '"' + (c.nolabel ? ' checked' : '') + '> ラベルを印刷しない</label></div></div>';
     if (c.state === 'done') return h + '<div class="st ok">' + (c.same ? '価格はそのまま（' + yen(c.price) + '）' : 'マイカに ' + yen(c.price) + ' で反映しました') + (c.printed ? '・ラベル ' + c.printed + '枚を印刷に回しました' : '') + '</div>' + (c.perr ? '<div class="st ng">' + esc(c.perr) + '</div>' : '') + '</div>';
     if (c.state === 'wait') return h + '<div class="st wait">' + yen(c.price) + ' で役員の承認待ち（' + esc(c.req || '') + '）。承認されたら自動でマイカに反映します</div></div>';
     if (c.loading) return h + '<div class="st info">価格を調べています…</div></div>';
@@ -457,6 +460,7 @@
   function bindLine(c) {
     var el = R.querySelector('[data-line="' + c.id + '"]'); if (!el) return;
     var nl = el.querySelector('[data-nl]'); if (nl) nl.onchange = function () { c.nolabel = nl.checked; drawSum(); };
+    var fa = el.querySelector('[data-ap]'); if (fa) fa.onchange = function () { c.forceAp = fa.checked; drawLine(c); };
     el.querySelectorAll('[data-chip]').forEach(function (b) { b.onclick = function () { var x = c.plan.list[Number(b.dataset.chip)]; c.price = x.p; c.manual = !x.use; drawLine(c); }; });
     var qi = el.querySelector('[data-qty]'); if (qi) qi.oninput = function () { c.qty = Math.max(0, Math.floor(Number(String(qi.value).normalize('NFKC').replace(/[^0-9]/g, ''))) || 0); };
     var rs = el.querySelector('[data-reset]'); if (rs) rs.onclick = function () { c.manual = false; c.price = c.plan.price; drawLine(c); };
@@ -478,15 +482,15 @@
     if (!c.price) { el.innerHTML = ''; return; }
     var ln = R.querySelector('[data-line="' + c.id + '"]'); if (ln) ln.classList.toggle('need', lineNeed(c));
     var m = marginOf(c.price, c.cost), h = '<div class="m" style="font-size:13px;margin-top:4px">粗利 <b>' + (c.cost ? yen(c.price - c.cost) + '（' + pct(m) + '）' : '原価が不明です') + '</b>' +
-      (c.price >= LINE ? '　<span class="pill cash">現金のみ</span>' : '') + (needApproval(c) ? '　<span class="tag wait">役員の承認が必要</span>' : '') + (c.price === c.now ? '　<span class="tag ok">今の価格と同じ</span>' : '') + '</div>';
+      (c.price >= LINE ? '　<span class="pill cash">現金のみ</span>' : '') + (lineNeed(c) ? '　<span class="tag wait">' + (c.forceAp && Math.max(c.price || 0, c.now) < LINE ? '承認を取ります（任意）' : '役員の承認が必要') + '</span>' : '') + (c.price === c.now ? '　<span class="tag ok">今の価格と同じ</span>' : '') + '</div>';
     if (!okPrice(c.price)) h += '<div class="st ng">値付けのルールに合わない金額です（近い金額：' + yen(snap(c.price)) + '）</div>';
     if (m != null && m < 0) h += '<div class="st ng">原価割れです</div>';
     else if (m != null && m < LOW_MARGIN) h += '<div class="st" style="background:#ffedd5;color:#9a3412">粗利が20%未満です（' + pct(m) + '）。この価格でよいか確認してください</div>';
     el.innerHTML = h;
   }
-  function targets() { return S.lines.filter(function (c) { return !c.state && !c.loading && c.price > 0 && c.price !== c.now; }); }
+  function targets() { return S.lines.filter(function (c) { return !c.state && !c.loading && c.price > 0 && (c.price !== c.now || c.forceAp); }); }
   // 価格が今と同じカード：マイカは書きかえず、承認もいらない。ラベルだけ印刷する（買い取ったカードには値札が要るため）
-  function sameOnes() { return S.lines.filter(function (c) { return !c.state && !c.loading && c.price > 0 && c.price === c.now && c.qty > 0 && c.stock > 0 && !c.nolabel && $('#label').checked; }); }
+  function sameOnes() { return S.lines.filter(function (c) { return !c.state && !c.loading && c.price > 0 && c.price === c.now && !c.forceAp && c.qty > 0 && c.stock > 0 && !c.nolabel && $('#label').checked; }); }
   function drawSum() {
     var t = targets(), ap = t.filter(needApproval), now = t.filter(function (c) { return !needApproval(c); });
     var bad = t.filter(function (c) { return !okPrice(c.price) || (c.cost && c.price < c.cost); }), busy = S.lines.some(function (c) { return c.loading; });
