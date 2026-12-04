@@ -195,6 +195,8 @@
   function fullName(p) { return p.displayNameWithMeta || p.display_name || ''; }
   function condOk(p, g) {
     var n = condName(p); if (!n || n === '状態なし') return true;
+    // サプライ＠札はRECOREのグレードにかかわらず「中古」（2026/12/04 雄司）
+    if (/サプライ\s*[@＠]/.test(nfkc(g.t))) return n === '中古';
     var w = condWanted(g);
     return /^状態/.test(n) ? n === w.card : n === w.other;
   }
