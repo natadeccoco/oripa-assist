@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版J2';
+  var VERSION = '2026-12-04 版J3';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -145,10 +145,12 @@
     var lv = (cname.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = cname.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || cname;
     var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
     var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
-    var items = (await rushList(base0 + ' 旧裏')).filter(function (x) {
+    var dpbp = (s.match(/DPBP#\s*(\d+)/i) || [])[1] || ''; // DPのプロモ（DPBP#530）
+    var filt = function (x) {
       if (/鑑定|PSA|ARS|BGS|CGC|状態難/i.test(x.nm)) return false;
       var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
-      if (/\{/.test(body) && !/旧裏|\{-\}/.test(body)) return false; // ラッシュでも型番のないものだけ
+      if (dpbp) { if (N((body.match(/\{([^}]*)\}/) || [])[1] || '') !== N('DPBP#' + dpbp)) return false; }
+      else if (/\{/.test(body) && !/旧裏|\{-\}/.test(body)) return false; // ラッシュでも型番のないものだけ
       if (/未開封|セット|プレイマット/.test(body)) return false;
       var k = N(nm), b = N(base0), rest = k.slice(b.length);
       if (k.indexOf(b) !== 0 || (rest && !/^(LV|\()/.test(rest))) return false; // 「ミュウ」で「ミュウツー」を拾わない
@@ -156,7 +158,10 @@
       if (rar && (body.match(/【([^】]*)】/) || [])[1] !== rar) return false; // ★●◆☆はレア記号が同じものだけ
       if (gloss && /光沢/.test(nm) && nm.indexOf(gloss) < 0) return false;
       return true;
-    });
+    };
+    // 旧裏は「名前 旧裏」で探す。DP・映画プロモなど型番のない後の時代のカードは「旧裏」を付けずに探し直す
+    var items = dpbp ? [] : (await rushList(base0 + ' 旧裏')).filter(filt);
+    if (!items.length) items = (await rushList(dpbp ? cname + ' DPBP#' + dpbp : cname)).filter(filt);
     var base = function (x) { return N(x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '')); };
     var names = function () { var o = {}; items.forEach(function (x) { o[base(x)] = 1; }); return Object.keys(o); };
     var extra = N(s.replace(/《[^》]*》/g, '').replace(/^[^（(]*/, '').replace(/[（(][^）)]*[）)]/g, '')); // 「ピチュー（★）エラー版」の「エラー版」
