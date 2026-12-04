@@ -6,7 +6,7 @@
  * RECOREには何も書き込まない。マイカへの書き込みは「マイカに登録」を押したときだけ。 */
 (function () {
   'use strict';
-  var VERSION = '2026-12-01 版C';
+  var VERSION = '2026-12-04 版D';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var FB_TOOL = 'RECORE→マイカ在庫移し';
   var MYCA_URL = 'https://pos.mycalinks.com/auth/arrival';
@@ -327,18 +327,44 @@
     if (!r.pick) return '<span class="chip ng">❌ 見つからない</span>';
     return r.st === 'ok' ? '<span class="chip ok">✅ 一致</span>' : '<span class="chip ch">⚠️ 確認</span>';
   }
+  /* 行ごとの検索欄：候補が無い・見つからない・検索失敗のときは最初から開いておく */
+  function searchBox(r) {
+    var need = !r.cands.length || !r.pick || r.err;
+    if (!need && !r.open) return '<div><button class="s tg" style="margin-top:4px">🔍 別の商品を探す</button></div>';
+    if (r.q == null) { var pt = parseTitle(r.g.t); r.q = pt.num || keyWord(pt) || pt.name; }
+    return '<div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">' +
+      '<input class="q" style="flex:1;min-width:180px" value="' + esc(r.q) + '" placeholder="例：ブラッキー／142/103／PSA10 リザードン">' +
+      '<button class="s sb p">検索</button></div>' +
+      (r.msg ? '<div class="mut" style="color:' + (/見つかりません|できません/.test(r.msg) ? '#991b1b' : '#166534') + '">' + esc(r.msg) + '</div>' : '<div class="mut">言葉はスペースで区切ると全部を含む商品にしぼれます</div>');
+  }
+  /* 手で探す：いちばん長い言葉でマイカを検索し、残りの言葉を全部含むものにしぼる */
+  async function manualSearch(r, text) {
+    var words = nfkc(text).split(/[\s　]+/).filter(Boolean);
+    if (!words.length) return;
+    var main = words.slice().sort(function (a, b) { return b.length - a.length; })[0];
+    S.searchFailed = false;
+    var l = await search(main, 5);
+    var rest = words.filter(function (w) { return w !== main; }).map(norm);
+    if (rest.length) l = l.filter(function (p) { var f = norm(fullName(p) + ' ' + (p.item_cardnumber || '') + ' ' + (p.item_expansion || '') + ' ' + condName(p)); return rest.every(function (w) { return f.indexOf(w) >= 0; }); });
+    var pt = parseTitle(r.g.t); l.forEach(function (p) { p._s = score(p, r.g, pt); }); l.sort(function (a, b) { return b._s - a._s; });
+    r.use = true; r.err = '';
+    if (!l.length) { r.msg = (S.searchFailed ? 'マイカの検索が応答しませんでした。もう一度押してください' : '「' + text + '」は見つかりません。言葉を短くするか、型番（例：142/103）で探してください'); return; }
+    r.cands = l.slice(0, 60); r.pick = r.cands[0]; r.st = 'ch';
+    r.msg = l.length + '件見つかりました。上の一覧から正しい商品（状態も）を選んでください' + (l.length > 60 ? '（多いので上位60件。言葉を足すとしぼれます）' : '');
+    r.open = true;
+  }
   function drawTable() {
     var d = S.data;
     var html = '<div class="row"><span>RECOREケース <b>' + esc(d.code) + '</b> → <b style="color:#c8102e">' + esc(S.storeName) + 'のマイカ</b>（仕入先：' + SUPPLIER_NAME + '）</span><span class="sp"></span><button class="s" id="back">移す先を変える</button></div>' +
-      '<div class="mut">✅ 一致はそのままでOK。⚠️ 確認は候補から正しい商品（状態も）を選んでください。見つからないときは右の欄で検索できます。送料（キャッシュバック）は最初から「移さない」になっています。</div>' +
-      '<table><thead><tr><th>移す</th><th>RECOREの商品</th><th>グレード</th><th class="n">数</th><th class="n">単価</th><th>マイカの商品</th><th></th><th>検索</th></tr></thead><tbody>' +
+      '<div class="mut">✅ 一致はそのままでOK。⚠️ 確認は候補から正しい商品（状態も）を選んでください。候補が出ないときや違うときは、その行の検索欄で探せます。送料（キャッシュバック）は最初から「移さない」になっています。</div>' +
+      '<table><thead><tr><th>移す</th><th>RECOREの商品</th><th>グレード</th><th class="n">数</th><th class="n">単価</th><th>マイカの商品</th><th></th></tr></thead><tbody>' +
       S.rows.map(function (r) {
         var g = r.g;
         var opts = r.cands.map(function (p) { return '<option value="' + p.id + '"' + (r.pick && r.pick.id === p.id ? ' selected' : '') + '>' + esc(label(p)) + '</option>'; }).join('');
         return '<tr class="' + (r.use ? '' : 'off') + '" data-i="' + r.i + '"><td><input type="checkbox" class="use"' + (r.use ? ' checked' : '') + '></td>' +
           '<td>' + esc(g.t) + (g.nt ? '<div class="mut">' + esc(g.nt) + '</div>' : '') + '</td><td>' + esc(g.gr) + '</td><td class="n">' + g.q + '</td><td class="n">' + yen(g.u) + '</td>' +
-          '<td>' + (r.cands.length ? '<select class="pick">' + opts + '</select>' : '<span class="mut">候補なし</span>') + '</td><td>' + chip(r) + '</td>' +
-          '<td><input class="q" placeholder="商品名・型番"><button class="s sb">検索</button></td></tr>';
+          '<td>' + (r.cands.length ? '<select class="pick">' + opts + '</select>' : '<span class="mut">候補が出ませんでした。下の欄で探してください</span>') +
+          (r.use ? searchBox(r) : '') + '</td><td>' + chip(r) + '</td></tr>';
       }).join('') + '</tbody></table>';
     body(html);
     drawFoot();
@@ -348,16 +374,19 @@
       tr.querySelector('.use').onchange = function (e) { r.use = e.target.checked; if (r.use && !r.cands.length && !r.searched) { r.searched = 1; matchRow(r).then(drawTable); } else drawTable(); };
       var sel = tr.querySelector('.pick');
       if (sel) sel.onchange = function () { r.pick = r.cands.filter(function (p) { return String(p.id) === sel.value; })[0]; r.st = 'ok'; drawTable(); };
-      var q = tr.querySelector('.q');
-      tr.querySelector('.sb').onclick = async function () {
-        if (!q.value.trim()) return;
-        try {
-          var l = await search(q.value);
-          var pt = parseTitle(r.g.t); l.forEach(function (p) { p._s = score(p, r.g, pt); }); l.sort(function (a, b) { return b._s - a._s; });
-          r.cands = l.slice(0, 40); r.pick = r.cands[0] || null; r.st = r.pick ? 'ch' : 'ng'; r.use = true; drawTable();
-        } catch (e) { alert('検索できませんでした：' + e.message); }
-      };
-      q.onkeydown = function (e) { if (e.key === 'Enter') tr.querySelector('.sb').click(); };
+      var tg = tr.querySelector('.tg');
+      if (tg) tg.onclick = function () { r.open = true; drawTable(); var qq = root.querySelector('tr[data-i="' + r.i + '"] .q'); if (qq) qq.focus(); };
+      var q = tr.querySelector('.q'), sb = tr.querySelector('.sb');
+      if (q && sb) {
+        q.oninput = function () { r.q = q.value; };
+        sb.onclick = async function () {
+          r.q = q.value; if (!r.q.trim()) return;
+          sb.disabled = true; sb.textContent = '検索中…';
+          try { await manualSearch(r, r.q); } catch (e) { r.msg = '検索できませんでした：' + e.message; }
+          drawTable();
+        };
+        q.onkeydown = function (e) { if (e.key === 'Enter') sb.click(); };
+      }
     });
   }
   function drawFoot() {
