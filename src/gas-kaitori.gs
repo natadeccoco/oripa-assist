@@ -506,6 +506,7 @@ var K_RUSH_ON = true;
 function kRushWant(cond) { var m = String(cond || '').normalize('NFKC').match(/^状態\s*([BCD])$/); return m ? m[1] : ''; }
 var K_RUSH_PROXY = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q='; // Cloudflare Worker「natadecoco-rush」（ラッシュがGoogleのサーバーを拒否するため中継）。中身は cloudflare/rush-worker.js
 function kUnent(s) { return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }); }
+function kMirOf(t) { var m = String(t || '').normalize('NFKC').match(/([ァ-ヶー]*)ミラー/); return m ? m[1] + 'ミラー' : ''; }
 function kRushFetch(q) { // 中継から、ラッシュの一覧を商品ごとの配列で受け取る
   for (var a = 0; a < 2; a++) {
     var r = UrlFetchApp.fetch(K_RUSH_PROXY + encodeURIComponent(q), { muteHttpExceptions: true });
@@ -535,12 +536,14 @@ function kRushPrice(n, cond) {
   var full = cname, lv = (full.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = full.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || full;
   var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
   var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
-  var key = 'rush10_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
+  var key = 'rush11_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
   if (hit) return JSON.parse(hit);
+  var myMir = kMirOf((s.match(/[（(]([^（）()]*)[）)]\s*$/) || [])[1] || ''); // マイカの（ ）の中：マスターボールミラーなど
   var rushFilter = function (cname) { return function (x) {
     if (/鑑定|PSA|ARS|BGS|CGC/i.test(x.nm)) return false;
     var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
     if (kdN(nm).indexOf(kdN(cname)) !== 0) return false; // ラッシュは「リザードン LV.76(30th/復刻版)」のように名前が長いことがある → 先頭が同じならOK
+    if (md && kMirOf((nm.match(/\(([^)]*)\)/g) || []).join(' ')) !== myMir) return false; // 2026-12-04 ミラーの種類（マスターボール／モンスターボール／ふつう）が同じものだけ
     if (md) { // 型番がある：番号と弾で同じカードか確かめる
       var num = kdN(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); // 4枚セットの「025/028~028/028」は先頭の番号で見る（2026-12-01）
       // 必ず「カード名＋番号（002/060 のように分母まで）」が一致するものだけ使う（同じ002でも 002/087・002/072 は別カード）。分母のない登録は使わない

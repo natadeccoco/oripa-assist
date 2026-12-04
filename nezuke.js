@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版K';
+  var VERSION = '2026-12-04 版K2';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -111,18 +111,22 @@
   }
   function rState(nm) { var m = nm.match(/^〔状態([^〕]+)〕/); return m ? m[1].normalize('NFKC') : (/^〔/.test(nm) ? null : 'A'); }
   function rItem(x, use, note) { return { price: x.price, so: x.so, st: x.st, url: 'https://www.cardrush-pokemon.jp/product/' + x.id, nm: x.nm, use: use, note: note || '' }; }
+  function mirOf(t) { var m = String(t || '').normalize('NFKC').match(/([ァ-ヶー]*)ミラー/); return m ? m[1] + 'ミラー' : ''; }
   async function rushSingle(name, cond, psaGrade, hint) {
     var md = model(name), cname = cardName(name);
     if (!cname) return { why: '名前がわかりません' };
     if (!md) return psaGrade ? { why: '型番がない（旧裏）PSAは自動で探せません' } : rushOld(name, cond, hint); // 2026-12-04 旧裏も探す
     // ラッシュには「LV.34」が付かない名前もある（R団のサンダー LV.34 → R団のサンダー(25th)）→ 見つからなければLVを外して探し直す
     var names = [cname], noLv = cname.replace(/\s*LV\.?\s*\d+\s*$/i, '').trim(); if (noLv && noLv !== cname) names.push(noLv);
+    var myMir = mirOf((String(name).normalize('NFKC').match(/[（(]([^（）()]*)[）)]\s*$/) || [])[1] || ''); // マイカの（ ）の中：マスターボールミラーなど
     var items = [];
     for (var v = 0; v < names.length && !items.length; v++) {
       var nm0 = names[v];
       items = (await rushList(nm0 + ' ' + md.no)).filter(function (x) {
         var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
         if (N(nm).indexOf(N(nm0)) !== 0) return false;
+        // 2026-12-04 ミラーの種類（マスターボール／モンスターボール／ふつう）が同じものだけ。ブーバーのマスボ1,380円に通常の120円を出していた
+        if (mirOf((nm.match(/\(([^)]*)\)/g) || []).join(' ')) !== myMir) return false;
         // 番号は分母まで一致。4枚セットの「025/028~028/028」は先頭の番号で見る
         var num = N(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); if (num !== N(md.no + '/' + md.tot)) return false;
         var xs = N(x.set), ms = N(md.set);
