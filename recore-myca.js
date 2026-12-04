@@ -22,7 +22,7 @@
   function yen(n) { return '¥' + Math.round(Number(n) || 0).toLocaleString(); }
   function nfkc(s) { return String(s == null ? '' : s).normalize('NFKC'); }
   function norm(s) {
-    return nfkc(s).replace(/モンボ(?!ール)/g, 'モンスターボール').replace(/マスボ(?!ール)/g, 'マスターボール').toLowerCase()
+    return nfkc(s).replace(/[ァィゥェォ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 1); }).replace(/モンボ(?!ール)/g, 'モンスターボール').replace(/マスボ(?!ール)/g, 'マスターボール').toLowerCase()
       .replace(/グレード別\s*グロス|グロス/g, '')
       .replace(/ポケモンカードゲーム|スカーレット&バイオレット|ソード&シールド|サン&ムーン|強化拡張パック|拡張パック|ハイクラスパック/g, '')
       .replace(/[\s　【】\[\]{}()（）「」『』〔〕《》<>・,、。:：\/]/g, '')
@@ -208,7 +208,7 @@
     var m2 = s.match(/\d{1,3}\/\d{1,3}\/([A-Za-z0-9-]+)\//); if (!exp && m2) exp = m2[1];
     var gm = s.match(GRADER), grade = gm ? gm[1].toUpperCase() + gm[2] : '';
     var lvm = s.match(/LV\.?\s*(\d{1,3})/i), lv = lvm ? lvm[1] : '';
-    var old = /LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+|旧裏/i.test(s);
+    var old = /LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+|旧裏|ポケットモンスター/i.test(s) || (!!lv && /HP\s*\d+/i.test(s) && !/\d{1,3}\s*\/\s*\d{1,3}/.test(s));
     var pack = /未開封パック|【パック】|1パック|パック単品|バラパック/.test(s) && !/BOX|ボックス/i.test(s);
     var box = !pack && /BOX|ボックス|シュリンク/i.test(s);
     var unopened = /未開封/.test(s) && !pack && !box;
@@ -217,16 +217,16 @@
     var tm = s.match(/(トレーナーズ|ストレージ|サプライ)\s*【?\s*[@＠]\s*(\d+)/);
     var tag = tm ? { kind: tm[1], price: tm[2] } : null;
     var quoted = (s.match(/[「『]([^」』]+)[」』]/) || [])[1] || '';
-    var name = s.replace(/ポケモンカードゲーム|ポケモンSV|スカーレット\s*&\s*バイオレット|ソード\s*&\s*シールド|サン\s*&\s*ムーン|\bMEGA\b|強化拡張パック|拡張パックデラックス|拡張パック|ハイクラスパック|スペシャルパック|グレード別\s*グロス|シュリンク(あり|付き?|なし)?|英語版|海外版/g, ' ')
+    var name = s.replace(/ポケットモンスター|ポケモンカードゲーム|ポケモンカード|ポケモンSV|ノーマル|旧裏|Rキラ|キラ|明治プロモ|No\.?\s*\d{1,3}|\b\d{3}\s*[●◆★]|HP\s*\d+|スカーレット\s*&\s*バイオレット|ソード\s*&\s*シールド|サン\s*&\s*ムーン|\bMEGA\b|強化拡張パック|拡張パックデラックス|拡張パック|ハイクラスパック|スペシャルパック|グレード別\s*グロス|シュリンク(あり|付き?|なし)?|英語版|海外版/g, ' ')
       .replace(/【[^】]*】|\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|（[^）]*）|〔[^〕]*〕/g, ' ')
-      .replace(/LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+(-[A-Za-z0-9]+)?/ig, ' ')
+      .replace(/LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+(-[A-Za-z0-9]+)?/ig, ' ').replace(/NO\s*\d{3}(-[A-Za-z0-9]+)?/g, ' ')
       .replace(/\d{1,3}\s*\/\s*[A-Za-z0-9\/-]+/g, ' ').replace(/[A-Za-z]{2,6}#\d{1,4}/g, ' ').replace(GRADER, ' ').replace(/鑑定(済|品)?/g, ' ')
       .replace(/LV\.?\s*\d+/ig, ' ').replace(/\b1ED\)?/g, ' ').replace(/\b\d+th\/\d+\b/g, ' ').replace(/[「」『』]/g, ' ').replace(/\s+/g, ' ').trim();
     return { num: num, exp: exp, grade: grade, lv: lv, old: old, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
   }
   /* 検索に使う語：日本語を含む長い語を優先（LV/HP/型番の残りなどは使わない） */
   function keyWord(pt) {
-    var ws = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2 && !/^(BOX|ボックス|未開封|パック|セット)$/i.test(x); });
+    var ws = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2 && !/^(BOX|ボックス|未開封|パック|セット|ポケモン|プロモ|PROMO)$/i.test(x); });
     ws.sort(function (a, b) { var ja = /[ぁ-んァ-ヶ一-龠]/.test(a) ? 1 : 0, jb = /[ぁ-んァ-ヶ一-龠]/.test(b) ? 1 : 0; return (jb - ja) || (b.length - a.length); });
     return ws[0] || '';
   }
@@ -287,6 +287,8 @@
       var w = keyWord(pt);
       if (pt.box && (pt.quoted || w)) add(await search((pt.quoted || w) + ' BOX'));
       if (w && w !== pt.quoted) add(await search(w, pt.old ? 5 : 2));   // 旧裏は同名カードが多いので深く探す
+      // 「ウィンディ」と「ウインディ」のような小さい字の揺れ
+      if (w && /[ァィゥェォ]/.test(w)) add(await search(w.replace(/[ァィゥェォ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 1); }), pt.old ? 5 : 2));
     }
     if (!list.length) { var w2 = keyWord(pt); if (w2 && w2.length > 4) add(await search(w2.slice(0, 4))); }
     function isLearned(p) { return learned && learned.full && nfkc(fullName(p)) === nfkc(learned.full) && condOk(p, g); }
