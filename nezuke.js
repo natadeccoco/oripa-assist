@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-02 版I';
+  var VERSION = '2026-12-04 版J';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -113,7 +113,8 @@
   function rItem(x, use, note) { return { price: x.price, so: x.so, st: x.st, url: 'https://www.cardrush-pokemon.jp/product/' + x.id, nm: x.nm, use: use, note: note || '' }; }
   async function rushSingle(name, cond, psaGrade) {
     var md = model(name), cname = cardName(name);
-    if (!md || !cname) return { why: '型番がない（旧裏など）ので自動で探せません' };
+    if (!cname) return { why: '名前がわかりません' };
+    if (!md) return psaGrade ? { why: '型番がない（旧裏）PSAは自動で探せません' } : rushOld(name, cond); // 2026-12-04 旧裏も探す
     // ラッシュには「LV.34」が付かない名前もある（R団のサンダー LV.34 → R団のサンダー(25th)）→ 見つからなければLVを外して探し直す
     var names = [cname], noLv = cname.replace(/\s*LV\.?\s*\d+\s*$/i, '').trim(); if (noLv && noLv !== cname) names.push(noLv);
     var items = [];
@@ -133,6 +134,38 @@
       var g = items.filter(function (x) { return new RegExp('^〔PSA' + psaGrade + '鑑定済〕').test(x.nm); })[0];
       return g ? rItem(g, 'PSA' + psaGrade) : { why: 'ラッシュにPSA' + psaGrade + 'がありません' };
     }
+    var by = {}; items.forEach(function (x) { var st = rState(x.nm); if (st && !by[st]) by[st] = x; });
+    if (by[cond]) return rItem(by[cond], cond);
+    return { why: 'ラッシュに状態' + cond + 'がありません', other: Object.keys(by).map(function (k) { return k + ' ' + yen(by[k].price); }).join('／') };
+  }
+  // 旧裏（型番なし）：買取チェック（GAS kRushPrice）と同じ探し方。「名前 旧裏」で探し、LV・★●◆・PROMO・光沢で1枚に絞る。
+  // 名前が1種類に決まらないとき（ファイヤー LV.35 と LV.37 など）は出さない
+  async function rushOld(name, cond) {
+    var s = String(name || '').normalize('NFKC'), cname = cardName(name);
+    var lv = (cname.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = cname.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || cname;
+    var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
+    var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
+    var items = (await rushList(base0 + ' 旧裏')).filter(function (x) {
+      if (/鑑定|PSA|ARS|BGS|CGC|状態難/i.test(x.nm)) return false;
+      var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
+      if (/\{/.test(body) && !/旧裏|\{-\}/.test(body)) return false; // ラッシュでも型番のないものだけ
+      if (/未開封|セット|プレイマット/.test(body)) return false;
+      var k = N(nm), b = N(base0), rest = k.slice(b.length);
+      if (k.indexOf(b) !== 0 || (rest && !/^(LV|\()/.test(rest))) return false; // 「ミュウ」で「ミュウツー」を拾わない
+      if (lv && (k.match(/LV\.?(\d+)/) || [])[1] !== lv) return false;
+      if (rar && (body.match(/【([^】]*)】/) || [])[1] !== rar) return false; // ★●◆☆はレア記号が同じものだけ
+      if (gloss && /光沢/.test(nm) && nm.indexOf(gloss) < 0) return false;
+      return true;
+    });
+    var base = function (x) { return N(x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '')); };
+    var names = function () { var o = {}; items.forEach(function (x) { o[base(x)] = 1; }); return Object.keys(o); };
+    var extra = N(s.replace(/《[^》]*》/g, '').replace(/^[^（(]*/, '').replace(/[（(][^）)]*[）)]/g, '')); // 「ピチュー（★）エラー版」の「エラー版」
+    if (extra && names().length > 1) { var ex = items.filter(function (x) { return base(x).indexOf(extra) >= 0; }); if (ex.length) items = ex; }
+    if (promo && names().length > 1) { var pr = items.filter(function (x) { return /【P】|キャンペーン|プロモ|\((?!マーク)[^)]+\)/.test(x.nm.replace(/^〔[^〕]*〕/, '')); }); if (pr.length) items = pr; }
+    var exact = items.filter(function (x) { return base(x) === N(cname); });
+    if (exact.length) items = exact;
+    else if (names().length > 1) return { why: 'ラッシュに同じ名前の旧裏が' + names().length + '種類あり、1枚に決められません' };
+    if (!items.length) return { why: 'ラッシュにこの旧裏がありません' };
     var by = {}; items.forEach(function (x) { var st = rState(x.nm); if (st && !by[st]) by[st] = x; });
     if (by[cond]) return rItem(by[cond], cond);
     return { why: 'ラッシュに状態' + cond + 'がありません', other: Object.keys(by).map(function (k) { return k + ' ' + yen(by[k].price); }).join('／') };
