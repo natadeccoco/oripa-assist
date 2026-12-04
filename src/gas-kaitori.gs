@@ -543,7 +543,7 @@ function kRushPrice(n, cond) {
     if (/鑑定|PSA|ARS|BGS|CGC/i.test(x.nm)) return false;
     var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
     if (kdN(nm).indexOf(kdN(cname)) !== 0) return false; // ラッシュは「リザードン LV.76(30th/復刻版)」のように名前が長いことがある → 先頭が同じならOK
-    if (md && kMirOf((nm.match(/\(([^)]*)\)/g) || []).join(' ')) !== myMir) return false; // 2026-12-04 ミラーの種類（マスターボール／モンスターボール／ふつう）が同じものだけ
+    if (md) { var rm = kMirOf((nm.match(/\(([^)]*)\)/g) || []).join(' ')); if (myMir === 'ミラー' ? !rm : rm !== myMir) return false; } // 2026-12-04 ミラーの種類（マスターボール／モンスターボール／ふつう）が同じものだけ。マイカが「ミラー」だけならラッシュのどのミラーでもOK
     if (md) { // 型番がある：番号と弾で同じカードか確かめる
       var num = kdN(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); // 4枚セットの「025/028~028/028」は先頭の番号で見る（2026-12-01）
       // 必ず「カード名＋番号（002/060 のように分母まで）」が一致するものだけ使う（同じ002でも 002/087・002/072 は別カード）。分母のない登録は使わない

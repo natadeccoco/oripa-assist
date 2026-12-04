@@ -126,13 +126,19 @@
         var body = x.nm.replace(/^〔[^〕]*〕/, ''), nm = body.replace(/[【{].*$/, '');
         if (N(nm).indexOf(N(nm0)) !== 0) return false;
         // 2026-12-04 ミラーの種類（マスターボール／モンスターボール／ふつう）が同じものだけ。ブーバーのマスボ1,380円に通常の120円を出していた
-        if (mirOf((nm.match(/\(([^)]*)\)/g) || []).join(' ')) !== myMir) return false;
+        var rm = mirOf((nm.match(/\(([^)]*)\)/g) || []).join(' '));
+        if (myMir === 'ミラー' ? !rm : rm !== myMir) return false; // マイカの「ミラー」だけのときは、ラッシュのミラー（モンスターボールミラー等）ならOK
         // 番号は分母まで一致。4枚セットの「025/028~028/028」は先頭の番号で見る
         var num = N(((body.match(/\{([^}]*)\}/) || [])[1] || '').split('~')[0]); if (num !== N(md.no + '/' + md.tot)) return false;
         var xs = N(x.set), ms = N(md.set);
         if (xs && !/その他|PROMO|鑑定|状態難/i.test(x.set) && xs.indexOf(ms) !== 0 && ms.indexOf(xs) !== 0) return false;
         return true;
       });
+    }
+    if (myMir === 'ミラー') { // ミラーの種類が何通りもあるときは「ミラー」そのものを優先、それでも決まらなければ出さない
+      var kinds = {}; items.forEach(function (x) { kinds[mirOf((x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '').match(/\(([^)]*)\)/g) || []).join(' '))] = 1; });
+      var ks = Object.keys(kinds);
+      if (ks.length > 1) { if (kinds['ミラー']) items = items.filter(function (x) { return mirOf((x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '').match(/\(([^)]*)\)/g) || []).join(' ')) === 'ミラー'; }); else return { why: 'ラッシュにミラーが' + ks.length + '種類（' + ks.join('・') + '）あり、どれか決められません' }; }
     }
     if (psaGrade) {
       var g = items.filter(function (x) { return new RegExp('^〔PSA' + psaGrade + '鑑定済〕').test(x.nm); })[0];
