@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版J3';
+  var VERSION = '2026-12-04 版K';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -334,7 +334,7 @@
     '<label>担当 <input id="staff" placeholder="名前（必須）" style="width:120px"></label>' +
     '<span class="sp"></span><button id="reload">更新</button><button id="fb" class="fbb">意見を送る</button><button id="close">閉じる ×</button></div>' +
     '<div class="body" id="body">' +
-    '<div class="col"><div class="box"><div class="tabs"><button id="tbuy" class="on">買取から選ぶ</button><button id="tsearch">在庫から探す</button></div>' +
+    '<div class="col"><div class="box"><div class="tabs"><button id="tbuy" class="on">買取から選ぶ</button><button id="tstock">入荷から選ぶ</button><button id="tsearch">在庫から探す</button></div>' +
     '<div id="left"><div class="msg">読み込み中…</div></div></div>' +
     '<div class="box"><h2>承認の依頼（この店・14日分）</h2><div id="list"><div class="msg">読み込み中…</div></div></div>' +
     '<div class="box rule"><b>値付けのルール</b><br>・680円以下：680・580・400・300・200・100・80・50・30<br>・1万円未満：下2ケタは「80」<br>・5万円未満：下3ケタは「800」<br>・5万円以上：紙幣だけで払える金額（現金のみ）<br>・5万円以上は役員の承認が取れたら自動でマイカに反映</div></div>' +
@@ -345,7 +345,7 @@
   $('#close').onclick = function () { clearInterval(S.pollT); host.remove(); };
   $('#staff').value = S.staff;
   $('#staff').onchange = function () { S.staff = this.value.trim(); try { localStorage.setItem('ndk_hanbai_staff', S.staff); } catch (e) { } };
-  $('#reload').onclick = function () { S.tab === 'buy' ? loadTxs() : search(($('#q') || {}).value || ''); loadList(); };
+  $('#reload').onclick = function () { S.tab === 'buy' ? loadTxs() : S.tab === 'stock' ? loadStocks() : search(($('#q') || {}).value || ''); loadList(); };
   $('#fb').onclick = function () { window.open(FB_URL + '?tool=' + encodeURIComponent('販売値付け') + '&store=' + encodeURIComponent(SHORT[S.sid] || ''), '_blank'); };
   $('#go').onclick = submit;
   $('#label').checked = wantLabel();
@@ -353,9 +353,11 @@
   $('#clear').onclick = function () { S.lines = []; S.tx = null; drawLines(); drawTxs(); $('#result').innerHTML = ''; };
   $('#tbuy').onclick = function () { setTab('buy'); };
   $('#tsearch').onclick = function () { setTab('search'); };
+  $('#tstock').onclick = function () { setTab('stock'); };
   function setTab(t) {
-    S.tab = t; $('#tbuy').className = t === 'buy' ? 'on' : ''; $('#tsearch').className = t === 'search' ? 'on' : '';
+    S.tab = t; $('#tbuy').className = t === 'buy' ? 'on' : ''; $('#tsearch').className = t === 'search' ? 'on' : ''; $('#tstock').className = t === 'stock' ? 'on' : '';
     if (t === 'buy') drawTxs();
+    else if (t === 'stock') { if (S.stocks && S.stocksSid === S.sid) drawStocks(); else loadStocks(); }
     else {
       $('#left').innerHTML = '<input class="q" id="q" placeholder="商品名で検索（例：リーリエの決心、BOX名）"><div id="res"><div class="msg">商品名を2文字以上入れてください（この店の在庫から探します）</div></div>';
       $('#q').oninput = function () { clearTimeout(S.searchT); var v = this.value.trim(); S.searchT = setTimeout(function () { search(v); }, 400); };
@@ -372,7 +374,7 @@
       var cur = S.stores.find(function (s) { return hname && hname.indexOf(s.display_name) >= 0; }) ||
         S.stores.find(function (s) { return hname.indexOf(SHORT[s.id]) >= 0; }) || S.stores[0];
       $('#store').innerHTML = S.stores.map(function (s) { return '<option value="' + s.id + '"' + (s.id === cur.id ? ' selected' : '') + '>' + esc(SHORT[s.id]) + '</option>'; }).join('');
-      $('#store').onchange = function () { S.sid = Number(this.value); S.lines = []; S.tx = null; drawLines(); setTab(S.tab); loadTxs(); loadList(); };
+      $('#store').onchange = function () { S.sid = Number(this.value); S.lines = []; S.tx = null; S.stocks = null; drawLines(); setTab(S.tab); loadTxs(); loadList(); };
       S.sid = cur.id;
       drawLines(); loadTxs(); loadList();
     } catch (e) { $('#body').innerHTML = '<div class="msg err">読み込みに失敗しました：' + esc(e.message) + '<br>マイカにログインした状態で、もう一度ボタンを押してください。</div>'; }
@@ -429,10 +431,43 @@
     var el = Math.floor((Date.now() - new Date(t.finished_at).getTime()) / 60e3);
     return el > LIMIT ? '　<span class="tag ng">⏰ 満額3万円以上・' + el + '分経過</span>' : '　<span class="tag wait">⏰ 満額3万円以上・残り' + (LIMIT - el) + '分</span>';
   }
+  /* ---------- 入荷から選ぶ（RECOREからマイカに移した在庫など：マイカの発注管理の「納品済み」） ---------- */
+  async function loadStocks() {
+    if (S.tab === 'stock') $('#left').innerHTML = '<div class="msg">マイカの入荷（納品済み）を読み込んでいます…</div>';
+    try {
+      var j = await api('/api/store/' + S.sid + '/stocking?take=60&skip=0'), since = Date.now() - 14 * 864e5;
+      S.stocks = ((j && j.data) || []).filter(function (x) { return x.status === 'FINISHED' && new Date(x.updated_at).getTime() >= since; }).map(function (x) {
+        return { id: 'S' + x.id, stockId: x.id, isStock: true, reception_number: '入荷#' + x.id, finished_at: x.updated_at, total_price: Number(x.total_wholesale_price) || 0,
+          supplier: x.supplier_name || '', main: x.main_product_display_name_with_meta || '', count: Number(x.product_count) || 0, items: Number(x.total_item_count) || 0 };
+      });
+      S.stocksSid = S.sid;
+      await loadDone(); drawStocks();
+    } catch (e) { if (S.tab === 'stock') $('#left').innerHTML = '<div class="msg err">入荷を読み込めませんでした：' + esc(e.message) + '</div>'; }
+  }
+  function drawStocks() {
+    if (S.tab !== 'stock') return;
+    if (!S.stocks || !S.stocks.length) { $('#left').innerHTML = '<div class="msg">直近14日の納品済みの入荷はありません</div>'; return; }
+    $('#left').innerHTML = '<div class="m" style="font-size:12px;color:#777;margin-bottom:6px">マイカの発注管理で納品済みの入荷（直近14日）。RECOREから移した在庫は仕入先「初期在庫」です。押すとその入荷のカードを全部値付けします。原価は入荷の仕入値です。</div>' + S.stocks.map(function (t) {
+      return '<button class="tx' + (S.tx && S.tx.id === t.id ? ' on' : '') + '" data-st="' + esc(t.id) + '"><div class="a">' + hm(t.finished_at) + '　入荷#' + esc(t.stockId) + '　' + yen(t.total_price) + (isDone(t.id) ? '　<span class="tag ok">値付け済み</span>' : '') + '</div>' +
+        '<div class="b">仕入先 ' + esc(t.supplier) + '　' + t.count + '種類・' + t.items + '点　' + esc(String(t.main).slice(0, 34)) + (t.count > 1 ? ' ほか' : '') + '</div></button>';
+    }).join('');
+    R.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { openStock(b.dataset.st); }; });
+  }
+  async function openStock(id) {
+    var t = (S.stocks || []).find(function (x) { return x.id === id; }); if (!t) return;
+    if (!t.transaction_carts) {
+      $('#lines').innerHTML = '<div class="msg">入荷の中身を読み込んでいます…</div>';
+      try {
+        var d = await api('/api/store/' + S.sid + '/stocking/' + t.stockId), sp = (d && d.data && d.data.stocking_products) || [];
+        t.transaction_carts = sp.map(function (p) { return { product_id: p.product_id, unit_price: Number(p.unit_price) || 0, item_count: Number(p.actual_item_count || p.planned_item_count) || 0, product__displayNameWithMeta: p.product__displayNameWithMeta || p.product_display_name || p.product_name || '' }; });
+      } catch (e) { $('#lines').innerHTML = '<div class="msg err">入荷の中身を読み込めませんでした：' + esc(e.message) + '</div>'; return; }
+    }
+    openTx(t);
+  }
   async function openTx(id) {
-    var t = S.txs.find(function (x) { return x.id === id; }); if (!t) return;
-    S.tx = t; S.lines = []; S.skipped = 0; $('#result').innerHTML = ''; drawTxs();
-    $('#rtitle').innerHTML = '販売価格 <small>受付' + esc(t.reception_number || '') + '（' + hm(t.finished_at) + '・買取 ' + yen(t.total_price) + '）</small>';
+    var t = typeof id === 'object' ? id : S.txs.find(function (x) { return x.id === id; }); if (!t) return;
+    S.tx = t; S.lines = []; S.skipped = 0; $('#result').innerHTML = ''; drawTxs(); drawStocks();
+    $('#rtitle').innerHTML = '販売価格 <small>' + (t.isStock ? '入荷#' + esc(t.stockId) + '（' + hm(t.finished_at) + '・仕入先 ' + esc(t.supplier) + '・' + yen(t.total_price) + '）' : '受付' + esc(t.reception_number || '') + '（' + hm(t.finished_at) + '・買取 ' + yen(t.total_price) + '）') + '</small>';
     $('#lines').innerHTML = '<div class="msg">カードを読み込んでいます…</div>';
     // 【@100】のようなまとめ買い（ポケモン/トレーナーズ）は振替して売るので、値付けの対象にしない
     var bulk = function (c) { return /【@|ポケモン\/トレーナーズ/.test(String(c.product__displayNameWithMeta || c.product_name || '')) || c.product_category_name === 'ボックス'; }; // BOX・未開封品も出さない
@@ -442,14 +477,14 @@
       if (S.tx !== t) return;
       await Promise.all(carts.slice(k, k + 10).map(async function (c) {
         if (seen[c.product_id]) return; seen[c.product_id] = 1;
-        try { var j = await api('/api/store/' + S.sid + '/product?id=' + c.product_id); var p = ((j && j.products) || [])[0]; if (p) add(p, c.unit_price, true, (t.transaction_carts || []).filter(function (x) { return x.product_id === c.product_id; }).reduce(function (a, x) { return a + (x.item_count || 0); }, 0)); } catch (e) { }
+        try { var j = await api('/api/store/' + S.sid + '/product?id=' + c.product_id); var p = ((j && j.products) || [])[0]; if (p && /BOX|未開封/.test(kindOf(p).kind)) { S.skipped++; return; } if (p) add(p, c.unit_price, true, (t.transaction_carts || []).filter(function (x) { return x.product_id === c.product_id; }).reduce(function (a, x) { return a + (x.item_count || 0); }, 0)); } catch (e) { }
       }));
     }
     if (S.tx !== t) return;
     S.lines.sort(function (a, b) { return b.cost - a.cost; });
     drawLines(); S.lines.forEach(run);
     if (S.skipped) $('#result').innerHTML = '<div class="hint">【@○○】のまとめ買いとBOX・未開封品（' + S.skipped + '件）は、ここでは値付けしません</div>';
-    if (!S.lines.length) $('#lines').innerHTML = '<div class="msg">この買取には値付けするカードがありません</div>';
+    if (!S.lines.length) $('#lines').innerHTML = '<div class="msg">この' + (t.isStock ? '入荷' : '買取') + 'には値付けするカードがありません</div>';
   }
 
   /* ---------- 在庫から探す ---------- */
@@ -478,7 +513,7 @@
     if (S.lines.some(function (x) { return x.id === p.id; })) return null;
     var k = kindOf(p), cost = Number(buyUnit) || Number(p.average_wholesale_price) || 0;
     var c = { market: Number(p.item_market_price) || 0, buyTable: Number(p.item_buy_price) || 0, tx: S.tx && buyUnit ? S.tx.id : '', rec: S.tx && buyUnit ? S.tx.reception_number : '', at: S.tx && buyUnit ? S.tx.finished_at : '', id: p.id, name: p.displayNameWithMeta || p.display_name, condLabel: p.condition_option_display_name || '', kind: k.kind, grade: k.grade || '', cond: condOf(p, k.kind),
-      cost: Math.round(cost), costFrom: buyUnit ? '今回の買取価格' : '平均原価', now: nowPrice(p), full: Number(p.sell_price) || 0, stock: p.stock_number || 0, qty: (p.stock_number || 0) > 0 ? Math.max(1, Math.min(Number(qty) || 1, p.stock_number)) : 0, img: p.image_url || '', price: 0, manual: false, loading: true, state: '' };
+      cost: Math.round(cost), costFrom: buyUnit ? (S.tx && S.tx.isStock ? '入荷の仕入値' : '今回の買取価格') : '平均原価', now: nowPrice(p), full: Number(p.sell_price) || 0, stock: p.stock_number || 0, qty: (p.stock_number || 0) > 0 ? Math.max(1, Math.min(Number(qty) || 1, p.stock_number)) : 0, img: p.image_url || '', price: 0, manual: false, loading: true, state: '' };
     S.lines.push(c); if (!quiet) $('#result').innerHTML = '';
     return c;
   }
@@ -504,7 +539,7 @@
     if (c.kind === 'PSA' && c.snk) h += snkHtml('スニダン PSA' + c.grade, c.snk);
     if (c.psaLoading) h += '<div class="ref">スニダン PSA10・PSA9：調べています…</div>';
     else if (c.psa) h += snkHtml('参考 スニダン PSA10', c.psa) + snkHtml('参考 スニダン PSA9', c.psa9);
-    if (c.full >= FULL && S.tx && !c.state) { var el = Math.floor((Date.now() - new Date(S.tx.finished_at).getTime()) / 60e3); h += '<div class="' + (el > LIMIT ? 'st ng' : 'hint') + '">⏰ 満額' + yen(c.full) + '：買取から' + el + '分' + (el > LIMIT ? '（1時間を過ぎています）' : '（残り' + (LIMIT - el) + '分）') + '</div>'; }
+    if (c.full >= FULL && S.tx && !S.tx.isStock && !c.state) { var el = Math.floor((Date.now() - new Date(S.tx.finished_at).getTime()) / 60e3); h += '<div class="' + (el > LIMIT ? 'st ng' : 'hint') + '">⏰ 満額' + yen(c.full) + '：買取から' + el + '分' + (el > LIMIT ? '（1時間を過ぎています）' : '（残り' + (LIMIT - el) + '分）') + '</div>'; }
     var cl = (c.ref && c.ref.cands) || (c.refFail && c.refFail.cands);
     if (cl) h += '<div class="hint">ラッシュに同じ名前の旧裏が' + cl.length + '種類あります。' + (c.ref && c.ref.guess ? 'マイカの相場に近い「' + esc(c.ref.label) + '」で計算しました。' : '') + '違うときは押して選び直してください：<br>' +
       cl.map(function (x, i) { return '<button type="button" class="b s g" style="margin:3px 4px 0 0' + (c.ref && x.hit && c.ref.url === x.hit.url ? ';border-color:#c8102e;color:#c8102e' : '') + '" data-cand="' + i + '">' + (c.ref && x.hit && c.ref.url === x.hit.url ? '✓ ' : '') + esc(x.label) + (x.hit ? '：' + yen(x.hit.price) + (x.hit.so ? '（売切）' : '') : '：状態' + esc(c.cond) + 'なし（' + esc(x.other) + '）') + '</button>'; }).join('') + '</div>';
