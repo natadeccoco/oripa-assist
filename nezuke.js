@@ -291,7 +291,7 @@
     for (var i = 0; i < count; i++) lp.pushQueue({ template: 'product', data: pid, meta: { isFirstStock: i === 0 && stock === count, isManual: true } });
   }
   function wantLabel() { var v = store('ndk_nezuke_label'); return v == null ? true : !!v; }
-  function lineNeed(c) { return !c.state && !c.loading && c.price > 0 && (c.price !== c.now || c.forceAp) && needApproval(c); } // 承認が必要な行（薄い黄色）
+  function lineNeed(c) { return !!(!c.state && !c.loading && c.price > 0 && (c.price !== c.now || c.forceAp) && needApproval(c)); } // 承認が必要な行（薄い黄色）
   // 5万円以上は必ず承認。ルールでは要らなくても「承認を取る」にチェックすれば承認を取れる（2026-12-02 雄司さん）
   function needApproval(c) { return !!c.forceAp || Math.max(c.price || 0, c.now) >= LINE; }
 
@@ -609,7 +609,7 @@
   function drawCalc(c) {
     var el = R.querySelector('[data-calc="' + c.id + '"]'); if (!el) return;
     if (!c.price) { el.innerHTML = ''; return; }
-    var ln = R.querySelector('[data-line="' + c.id + '"]'); if (ln) ln.classList.toggle('need', lineNeed(c));
+    var ln = R.querySelector('[data-line="' + c.id + '"]'); if (ln) ln.classList.toggle('need', !!lineNeed(c)); // 2026-12-04 true/falseで渡す（undefinedだと黄色が反転して、承認不要のカードが黄色になっていた）
     var m = marginOf(c.price, c.cost), h = '<div class="m" style="font-size:13px;margin-top:4px">粗利 <b>' + (c.cost ? yen(c.price - c.cost) + '（' + pct(m) + '）' : '原価が不明です') + '</b>' +
       (c.price >= LINE ? '　<span class="pill cash">現金のみ</span>' : '') + (lineNeed(c) ? '　<span class="tag wait">' + (c.forceAp && Math.max(c.price || 0, c.now) < LINE ? '承認を取ります（任意）' : '役員の承認が必要') + '</span>' : '') + (c.price === c.now ? '　<span class="tag ok">今の価格と同じ</span>' : '') + '</div>';
     if (!okPrice(c.price)) h += '<div class="st ng">値付けのルールに合わない金額です（近い金額：' + yen(snap(c.price)) + '）</div>';
