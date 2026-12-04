@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版K2';
+  var VERSION = '2026-12-04 版L';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -428,13 +428,31 @@
   function drawTxs() {
     if (S.tab !== 'buy') return;
     if (!S.txs.length) { $('#left').innerHTML = '<div class="msg">直近' + DAYS + '日の完了した買取はありません</div>'; return; }
-    $('#left').innerHTML = '<div class="m" style="font-size:12px;color:#777;margin-bottom:6px">完了した買取（直近' + DAYS + '日）。押すとその買取のカードを全部値付けします。</div>' + S.txs.map(function (t) {
+    S.sel = S.sel || {};
+    $('#left').innerHTML = '<div class="m" style="font-size:12px;color:#777;margin-bottom:6px">完了した買取（直近' + DAYS + '日）。押すとその買取のカードを全部値付けします。左の□にチェックを入れると、いくつかの買取をまとめて値付けできます。</div>' +
+      '<div id="multibar" style="display:none;position:sticky;top:0;z-index:2;background:#fff7f8;border:1.5px solid #c8102e;border-radius:10px;padding:6px 10px;margin-bottom:8px;align-items:center;gap:8px"><b id="multin"></b><span style="flex:1"></span><button class="b s g" id="multiclr">選択をやめる</button><button class="b s r" id="multigo">まとめて値付け</button></div>' + S.txs.map(function (t) {
       var cs = t.transaction_carts || [], n = cs.reduce(function (a, c) { return a + (c.item_count || 0); }, 0);
       var top = cs.slice().sort(function (a, b) { return (b.unit_price || 0) - (a.unit_price || 0); })[0] || {};
-      return '<button class="tx' + (S.tx && S.tx.id === t.id ? ' on' : '') + '" data-tx="' + t.id + '"><div class="a">' + hm(t.finished_at) + '　受付' + esc(t.reception_number || '') + '　' + yen(t.total_price) + (isDone(t.id) ? '　<span class="tag ok">値付け済み</span>' : urgentTag(t)) + '</div>' +
-        '<div class="b">' + cs.length + '種類・' + n + '点　' + esc(String(top.product__displayNameWithMeta || top.product_name || '').slice(0, 40)) + (cs.length > 1 ? ' ほか' : '') + '</div></button>';
+      return '<div style="display:flex;gap:6px;align-items:stretch"><label style="display:flex;align-items:center;padding:0 2px;cursor:pointer"><input type="checkbox" data-mt="' + t.id + '"' + (S.sel[t.id] ? ' checked' : '') + ' style="width:20px;height:20px"></label><button class="tx' + (S.tx && S.tx.id === t.id ? ' on' : '') + '" data-tx="' + t.id + '"><div class="a">' + hm(t.finished_at) + '　受付' + esc(t.reception_number || '') + '　' + yen(t.total_price) + (isDone(t.id) ? '　<span class="tag ok">値付け済み</span>' : urgentTag(t)) + '</div>' +
+        '<div class="b">' + cs.length + '種類・' + n + '点　' + esc(String(top.product__displayNameWithMeta || top.product_name || '').slice(0, 40)) + (cs.length > 1 ? ' ほか' : '') + '</div></button></div>';
     }).join('');
     R.querySelectorAll('[data-tx]').forEach(function (b) { b.onclick = function () { openTx(Number(b.dataset.tx)); }; });
+    R.querySelectorAll('[data-mt]').forEach(function (b) { b.onchange = function () { if (b.checked) S.sel[b.dataset.mt] = 1; else delete S.sel[b.dataset.mt]; multiBar(); }; });
+    $('#multiclr').onclick = function () { S.sel = {}; drawTxs(); };
+    $('#multigo').onclick = openMulti;
+    multiBar();
+  }
+  function multiBar() {
+    var n = Object.keys(S.sel || {}).length, bar = $('#multibar'); if (!bar) return;
+    bar.style.display = n ? 'flex' : 'none'; $('#multin').textContent = n + '件の買取を選択中';
+  }
+  function openMulti() { // 2026-12-04 いくつかの買取をまとめて値付け（同じカードは枚数を足し、原価は買取価格の平均）
+    var ts = S.txs.filter(function (t) { return S.sel[t.id]; }); if (!ts.length) return;
+    if (ts.length === 1) { S.sel = {}; openTx(ts[0].id); return; }
+    var carts = []; ts.forEach(function (t) { (t.transaction_carts || []).forEach(function (c) { carts.push(Object.assign({}, c, { __tx: { tx: t.id, rec: t.reception_number, at: t.finished_at } })); }); });
+    var at = ts.map(function (t) { return t.finished_at; }).sort()[0];
+    openTx({ id: 'M' + ts.map(function (t) { return t.id; }).join('-'), multi: ts, reception_number: ts.map(function (t) { return t.reception_number; }).join('・'),
+      finished_at: at, total_price: ts.reduce(function (a, t) { return a + (Number(t.total_price) || 0); }, 0), transaction_carts: carts });
   }
   function urgentTag(t) {
     if (!t.urgent) return '';
@@ -477,7 +495,7 @@
   async function openTx(id) {
     var t = typeof id === 'object' ? id : S.txs.find(function (x) { return x.id === id; }); if (!t) return;
     S.tx = t; S.lines = []; S.skipped = 0; $('#result').innerHTML = ''; drawTxs(); drawStocks();
-    $('#rtitle').innerHTML = '販売価格 <small>' + (t.isStock ? '入荷#' + esc(t.stockId) + '（' + hm(t.finished_at) + '・仕入先 ' + esc(t.supplier) + '・' + yen(t.total_price) + '）' : '受付' + esc(t.reception_number || '') + '（' + hm(t.finished_at) + '・買取 ' + yen(t.total_price) + '）') + '</small>';
+    $('#rtitle').innerHTML = '販売価格 <small>' + (t.multi ? 'まとめて ' + t.multi.length + '件（受付' + esc(t.reception_number) + '・買取 ' + yen(t.total_price) + '）' : t.isStock ? '入荷#' + esc(t.stockId) + '（' + hm(t.finished_at) + '・仕入先 ' + esc(t.supplier) + '・' + yen(t.total_price) + '）' : '受付' + esc(t.reception_number || '') + '（' + hm(t.finished_at) + '・買取 ' + yen(t.total_price) + '）') + '</small>';
     $('#lines').innerHTML = '<div class="msg">カードを読み込んでいます…</div>';
     // 【@100】のようなまとめ買い（ポケモン/トレーナーズ）は振替して売るので、値付けの対象にしない
     var bulk = function (c) { return /【@|ポケモン\/トレーナーズ/.test(String(c.product__displayNameWithMeta || c.product_name || '')) || c.product_category_name === 'ボックス'; }; // BOX・未開封品も出さない
@@ -487,7 +505,12 @@
       if (S.tx !== t) return;
       await Promise.all(carts.slice(k, k + 10).map(async function (c) {
         if (seen[c.product_id]) return; seen[c.product_id] = 1;
-        try { var j = await api('/api/store/' + S.sid + '/product?id=' + c.product_id); var p = ((j && j.products) || [])[0]; if (p && /BOX|未開封/.test(kindOf(p).kind)) { S.skipped++; return; } if (p) add(p, c.unit_price, true, (t.transaction_carts || []).filter(function (x) { return x.product_id === c.product_id; }).reduce(function (a, x) { return a + (x.item_count || 0); }, 0)); } catch (e) { }
+        try { var j = await api('/api/store/' + S.sid + '/product?id=' + c.product_id); var p = ((j && j.products) || [])[0]; if (p && /BOX|未開封/.test(kindOf(p).kind)) { S.skipped++; return; } if (p) {
+            var same = (t.transaction_carts || []).filter(function (x) { return x.product_id === c.product_id; }), qty = same.reduce(function (a, x) { return a + (x.item_count || 0); }, 0);
+            var unit = qty ? Math.round(same.reduce(function (a, x) { return a + (Number(x.unit_price) || 0) * (x.item_count || 0); }, 0) / qty) : c.unit_price; // まとめたときは買取価格の平均
+            var ln = add(p, unit || c.unit_price, true, qty);
+            if (ln && t.multi) { var seenTx = {}; ln.txs = same.map(function (x) { return x.__tx; }).filter(function (x) { if (!x || seenTx[x.tx]) return false; seenTx[x.tx] = 1; return true; }); ln.at = ln.txs.map(function (x) { return x.at; }).sort()[0]; }
+          } } catch (e) { }
       }));
     }
     if (S.tx !== t) return;
@@ -549,7 +572,7 @@
     if (c.kind === 'PSA' && c.snk) h += snkHtml('スニダン PSA' + c.grade, c.snk);
     if (c.psaLoading) h += '<div class="ref">スニダン PSA10・PSA9：調べています…</div>';
     else if (c.psa) h += snkHtml('参考 スニダン PSA10', c.psa) + snkHtml('参考 スニダン PSA9', c.psa9);
-    if (c.full >= FULL && S.tx && !S.tx.isStock && !c.state) { var el = Math.floor((Date.now() - new Date(S.tx.finished_at).getTime()) / 60e3); h += '<div class="' + (el > LIMIT ? 'st ng' : 'hint') + '">⏰ 満額' + yen(c.full) + '：買取から' + el + '分' + (el > LIMIT ? '（1時間を過ぎています）' : '（残り' + (LIMIT - el) + '分）') + '</div>'; }
+    if (c.full >= FULL && S.tx && !S.tx.isStock && !c.state) { var el = Math.floor((Date.now() - new Date(c.at || S.tx.finished_at).getTime()) / 60e3); h += '<div class="' + (el > LIMIT ? 'st ng' : 'hint') + '">⏰ 満額' + yen(c.full) + '：買取から' + el + '分' + (el > LIMIT ? '（1時間を過ぎています）' : '（残り' + (LIMIT - el) + '分）') + '</div>'; }
     var cl = (c.ref && c.ref.cands) || (c.refFail && c.refFail.cands);
     if (cl) h += '<div class="hint">ラッシュに同じ名前の旧裏が' + cl.length + '種類あります。' + (c.ref && c.ref.guess ? 'マイカの相場に近い「' + esc(c.ref.label) + '」で計算しました。' : '') + '違うときは押して選び直してください：<br>' +
       cl.map(function (x, i) { return '<button type="button" class="b s g" style="margin:3px 4px 0 0' + (c.ref && x.hit && c.ref.url === x.hit.url ? ';border-color:#c8102e;color:#c8102e' : '') + '" data-cand="' + i + '">' + (c.ref && x.hit && c.ref.url === x.hit.url ? '✓ ' : '') + esc(x.label) + (x.hit ? '：' + yen(x.hit.price) + (x.hit.so ? '（売切）' : '') : '：状態' + esc(c.cond) + 'なし（' + esc(x.other) + '）') + '</button>'; }).join('') + '</div>';
@@ -663,14 +686,16 @@
   function logLine(c, result, req) {
     return { pid: c.id, name: c.name, kind: c.kind + (c.grade || ''), cond: c.condLabel, cost: c.cost, full: c.full, now: c.now, price: c.price,
       how: c.manual ? '手入力' : (c.how || ''), manual: !!c.manual, ref: c.ref && c.ref.price ? 'ラッシュ' + c.ref.use : '', refPrice: c.ref && c.ref.price ? c.ref.price : '',
-      result: result, req: req || '', labels: c.printed || 0, tx: c.tx || '', rec: c.rec || '', at: c.at || '' };
+      result: result, req: req || '', labels: c.printed || 0, tx: c.tx || '', rec: c.rec || '', at: c.at || '', _txs: c.txs || null };
   }
   function postLog(lines, staff) { // 本部の「販売値付け」タブに記録（失敗しても値付けは止めない）
     if (!lines.length) return;
+    // まとめて値付けしたカードは、買取ごとに1行ずつ記録する（どの買取を値付けしたか・1時間ルールが分かるように）
+    lines = [].concat.apply([], lines.map(function (l) { var tx = l._txs; delete l._txs; return tx ? tx.map(function (x, i) { return Object.assign({}, l, { tx: x.tx, rec: x.rec, at: x.at, labels: i ? 0 : l.labels }); }) : [l]; }));
     fetch(GAS, { method: 'POST', body: JSON.stringify({ action: 'nezuke', store: SHORT[S.sid], staff: staff || S.staff, lines: lines }) }).then(function (r) { return r.json(); })
       .then(function (j) { if (j && j.ok) lines.forEach(function (l) { if (l.tx) { S.done = S.done || {}; S.done[l.tx] = new Date().toISOString(); } }); }).catch(function () { });
   }
-  function markTx() { if (!S.tx) return; var d = store(doneKey()) || {}; d[S.tx.id] = Date.now(); Object.keys(d).forEach(function (k) { if (Date.now() - d[k] > 14 * 864e5) delete d[k]; }); store(doneKey(), d); }
+  function markTx() { if (!S.tx) return; var d = store(doneKey()) || {}; d[S.tx.id] = Date.now(); (S.tx.multi || []).forEach(function (t) { d[t.id] = Date.now(); }); if (S.tx.multi) { S.sel = {}; } Object.keys(d).forEach(function (k) { if (Date.now() - d[k] > 14 * 864e5) delete d[k]; }); store(doneKey(), d); }
   async function submit() {
     if (S.busy) return;
     var out = $('#result'), staff = $('#staff').value.trim(), t = targets();
