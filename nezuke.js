@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版J';
+  var VERSION = '2026-12-04 版J2';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -111,10 +111,10 @@
   }
   function rState(nm) { var m = nm.match(/^〔状態([^〕]+)〕/); return m ? m[1].normalize('NFKC') : (/^〔/.test(nm) ? null : 'A'); }
   function rItem(x, use, note) { return { price: x.price, so: x.so, st: x.st, url: 'https://www.cardrush-pokemon.jp/product/' + x.id, nm: x.nm, use: use, note: note || '' }; }
-  async function rushSingle(name, cond, psaGrade) {
+  async function rushSingle(name, cond, psaGrade, hint) {
     var md = model(name), cname = cardName(name);
     if (!cname) return { why: '名前がわかりません' };
-    if (!md) return psaGrade ? { why: '型番がない（旧裏）PSAは自動で探せません' } : rushOld(name, cond); // 2026-12-04 旧裏も探す
+    if (!md) return psaGrade ? { why: '型番がない（旧裏）PSAは自動で探せません' } : rushOld(name, cond, hint); // 2026-12-04 旧裏も探す
     // ラッシュには「LV.34」が付かない名前もある（R団のサンダー LV.34 → R団のサンダー(25th)）→ 見つからなければLVを外して探し直す
     var names = [cname], noLv = cname.replace(/\s*LV\.?\s*\d+\s*$/i, '').trim(); if (noLv && noLv !== cname) names.push(noLv);
     var items = [];
@@ -140,7 +140,7 @@
   }
   // 旧裏（型番なし）：買取チェック（GAS kRushPrice）と同じ探し方。「名前 旧裏」で探し、LV・★●◆・PROMO・光沢で1枚に絞る。
   // 名前が1種類に決まらないとき（ファイヤー LV.35 と LV.37 など）は出さない
-  async function rushOld(name, cond) {
+  async function rushOld(name, cond, hint) {
     var s = String(name || '').normalize('NFKC'), cname = cardName(name);
     var lv = (cname.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = cname.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || cname;
     var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
@@ -164,8 +164,22 @@
     if (promo && names().length > 1) { var pr = items.filter(function (x) { return /【P】|キャンペーン|プロモ|\((?!マーク)[^)]+\)/.test(x.nm.replace(/^〔[^〕]*〕/, '')); }); if (pr.length) items = pr; }
     var exact = items.filter(function (x) { return base(x) === N(cname); });
     if (exact.length) items = exact;
-    else if (names().length > 1) return { why: 'ラッシュに同じ名前の旧裏が' + names().length + '種類あり、1枚に決められません' };
     if (!items.length) return { why: 'ラッシュにこの旧裏がありません' };
+    if (names().length > 1) { // マイカの旧裏はLVが名前に無く、ラッシュに同じ名前が何種類もある（リザードン LV.76 と LV.78 など）
+      // → マイカの相場（なければ買取表÷0.7）にいちばん近いものを仮に選び、ほかの候補も出してスタッフが選び直せるようにする
+      var groups = {}; items.forEach(function (x) { var k = base(x); (groups[k] = groups[k] || []).push(x); });
+      var cands = Object.keys(groups).map(function (k) {
+        var g = groups[k], st = {}; g.forEach(function (x) { var t = rState(x.nm); if (t && !st[t]) st[t] = x; });
+        var ref = st.A || st['A-'] || g[0], show = (g[0].nm.replace(/^〔[^〕]*〕/, '').replace(/\{[^}]*\}/, '')).trim();
+        return { label: show, st: st, ref: ref.price };
+      });
+      var target = hint || 0, pick = cands[0];
+      if (target) cands.forEach(function (c) { if (c.ref && Math.abs(Math.log(c.ref / target)) < Math.abs(Math.log((pick.ref || 1) / target))) pick = c; });
+      var list = cands.map(function (c) { return { label: c.label, hit: c.st[cond] ? rItem(c.st[cond], cond) : null, other: Object.keys(c.st).map(function (k) { return k + ' ' + yen(c.st[k].price); }).join('／') }; });
+      var chosen = list[cands.indexOf(pick)];
+      if (chosen.hit) { chosen.hit.cands = list; chosen.hit.guess = true; chosen.hit.label = chosen.label; return chosen.hit; }
+      return { why: 'ラッシュに同じ名前の旧裏が' + cands.length + '種類あり、近い「' + chosen.label + '」に状態' + cond + 'がありません', cands: list };
+    }
     var by = {}; items.forEach(function (x) { var st = rState(x.nm); if (st && !by[st]) by[st] = x; });
     if (by[cond]) return rItem(by[cond], cond);
     return { why: 'ラッシュに状態' + cond + 'がありません', other: Object.keys(by).map(function (k) { return k + ' ' + yen(by[k].price); }).join('／') };
@@ -215,8 +229,9 @@
       if (!c.cost) { c.err = '原価がわからないので、価格を手で入れてください'; return; }
       if (c.kind === 'シングル') {
         if (!c.cond) { c.err = 'マイカの状態がわからないので、価格を手で入れてください'; return; }
-        c.ref = await rushSingle(c.name, c.cond);
-        if (!c.ref.price) { c.err = c.ref.why + (c.ref.other ? '（ほかの状態：' + c.ref.other + '）' : '') + '。価格を手で入れてください'; return; }
+        c.ref = c.pickRef || await rushSingle(c.name, c.cond, null, c.market || (c.buyTable ? c.buyTable / 0.7 : 0));
+        if (!c.ref.price) { c.refFail = c.ref; c.err = c.ref.why + (c.ref.other ? '（ほかの状態：' + c.ref.other + '）' : '') + '。価格を手で入れてください'; c.ref = null; return; }
+        c.refFail = null;
         c.plan = machida(c.cost, c.ref.price, /^[BCD]/.test(c.cond)); c.how = '町田方式' + c.plan.use.k;
       } else if (c.kind === 'PSA') {
         if (c.grade === '10') {
@@ -457,7 +472,7 @@
   function add(p, buyUnit, quiet, qty) {
     if (S.lines.some(function (x) { return x.id === p.id; })) return null;
     var k = kindOf(p), cost = Number(buyUnit) || Number(p.average_wholesale_price) || 0;
-    var c = { tx: S.tx && buyUnit ? S.tx.id : '', rec: S.tx && buyUnit ? S.tx.reception_number : '', at: S.tx && buyUnit ? S.tx.finished_at : '', id: p.id, name: p.displayNameWithMeta || p.display_name, condLabel: p.condition_option_display_name || '', kind: k.kind, grade: k.grade || '', cond: condOf(p, k.kind),
+    var c = { market: Number(p.item_market_price) || 0, buyTable: Number(p.item_buy_price) || 0, tx: S.tx && buyUnit ? S.tx.id : '', rec: S.tx && buyUnit ? S.tx.reception_number : '', at: S.tx && buyUnit ? S.tx.finished_at : '', id: p.id, name: p.displayNameWithMeta || p.display_name, condLabel: p.condition_option_display_name || '', kind: k.kind, grade: k.grade || '', cond: condOf(p, k.kind),
       cost: Math.round(cost), costFrom: buyUnit ? '今回の買取価格' : '平均原価', now: nowPrice(p), full: Number(p.sell_price) || 0, stock: p.stock_number || 0, qty: (p.stock_number || 0) > 0 ? Math.max(1, Math.min(Number(qty) || 1, p.stock_number)) : 0, img: p.image_url || '', price: 0, manual: false, loading: true, state: '' };
     S.lines.push(c); if (!quiet) $('#result').innerHTML = '';
     return c;
@@ -485,6 +500,9 @@
     if (c.psaLoading) h += '<div class="ref">スニダン PSA10・PSA9：調べています…</div>';
     else if (c.psa) h += snkHtml('参考 スニダン PSA10', c.psa) + snkHtml('参考 スニダン PSA9', c.psa9);
     if (c.full >= FULL && S.tx && !c.state) { var el = Math.floor((Date.now() - new Date(S.tx.finished_at).getTime()) / 60e3); h += '<div class="' + (el > LIMIT ? 'st ng' : 'hint') + '">⏰ 満額' + yen(c.full) + '：買取から' + el + '分' + (el > LIMIT ? '（1時間を過ぎています）' : '（残り' + (LIMIT - el) + '分）') + '</div>'; }
+    var cl = (c.ref && c.ref.cands) || (c.refFail && c.refFail.cands);
+    if (cl) h += '<div class="hint">ラッシュに同じ名前の旧裏が' + cl.length + '種類あります。' + (c.ref && c.ref.guess ? 'マイカの相場に近い「' + esc(c.ref.label) + '」で計算しました。' : '') + '違うときは押して選び直してください：<br>' +
+      cl.map(function (x, i) { return '<button type="button" class="b s g" style="margin:3px 4px 0 0' + (c.ref && x.hit && c.ref.url === x.hit.url ? ';border-color:#c8102e;color:#c8102e' : '') + '" data-cand="' + i + '">' + (c.ref && x.hit && c.ref.url === x.hit.url ? '✓ ' : '') + esc(x.label) + (x.hit ? '：' + yen(x.hit.price) + (x.hit.so ? '（売切）' : '') : '：状態' + esc(c.cond) + 'なし（' + esc(x.other) + '）') + '</button>'; }).join('') + '</div>';
     if (c.err) h += '<div class="hint">' + esc(c.err) + (c.cost ? '（参考：原価÷0.8＝' + yen(snap(c.cost / 0.8)) + '／原価÷0.7＝' + yen(snap(c.cost / 0.7)) + '）' : '') + '</div>';
     return h + '<div class="row"><span class="lab">販売価格</span><input class="f big" data-price="' + c.id + '" type="text" inputmode="numeric" autocomplete="off" value="' + (c.price || '') + '" placeholder="金額">' +
       (c.manual ? '<span class="tag wait">手で変更</span>' + (c.plan ? '<button class="b s g" data-reset="' + c.id + '">自動に戻す</button>' : '') : '') +
@@ -494,6 +512,11 @@
     var el = R.querySelector('[data-line="' + c.id + '"]'); if (!el) return;
     var nl = el.querySelector('[data-nl]'); if (nl) nl.onchange = function () { c.nolabel = nl.checked; drawSum(); };
     var fa = el.querySelector('[data-ap]'); if (fa) fa.onchange = function () { c.forceAp = fa.checked; drawLine(c); };
+    el.querySelectorAll('[data-cand]').forEach(function (b) { b.onclick = function () { // 旧裏：候補を選び直す
+      var cl = (c.ref && c.ref.cands) || (c.refFail && c.refFail.cands), x = cl[Number(b.dataset.cand)];
+      if (!x.hit) { b.textContent = 'このカードはラッシュに状態' + c.cond + 'がありません（' + x.other + '）'; return; }
+      x.hit.cands = cl; x.hit.guess = false; x.hit.label = x.label; c.pickRef = x.hit; c.manual = false; run(c);
+    }; });
     el.querySelectorAll('[data-chip]').forEach(function (b) { b.onclick = function () { var x = c.plan.list[Number(b.dataset.chip)]; c.price = x.p; c.manual = !x.use; drawLine(c); }; });
     var qi = el.querySelector('[data-qty]'); if (qi) qi.oninput = function () { c.qty = Math.max(0, Math.floor(Number(String(qi.value).normalize('NFKC').replace(/[^0-9]/g, ''))) || 0); };
     var rs = el.querySelector('[data-reset]'); if (rs) rs.onclick = function () { c.manual = false; c.price = c.plan.price; drawLine(c); };
