@@ -356,14 +356,16 @@
   function drawTable() {
     var d = S.data;
     var html = '<div class="row"><span>RECOREケース <b>' + esc(d.code) + '</b> → <b style="color:#c8102e">' + esc(S.storeName) + 'のマイカ</b>（仕入先：' + SUPPLIER_NAME + '）</span><span class="sp"></span><button class="s" id="back">移す先を変える</button></div>' +
-      '<div class="mut">✅ 一致はそのままでOK。⚠️ 確認は候補から正しい商品（状態も）を選んでください。候補が出ないときや違うときは、その行の検索欄で探せます。送料（キャッシュバック）は最初から「移さない」になっています。</div>' +
+      '<div class="mut">✅ 一致はそのままでOK。⚠️ 確認は候補から正しい商品（状態も）を選ぶか、一番上で正しければ「これでOK」を押してください。候補が出ないときや違うときは、その行の検索欄で探せます。送料（キャッシュバック）は最初から「移さない」になっています。</div>' +
       '<table><thead><tr><th>移す</th><th>RECOREの商品</th><th>グレード</th><th class="n">数</th><th class="n">単価</th><th>マイカの商品</th><th></th></tr></thead><tbody>' +
       S.rows.map(function (r) {
         var g = r.g;
         var opts = r.cands.map(function (p) { return '<option value="' + p.id + '"' + (r.pick && r.pick.id === p.id ? ' selected' : '') + '>' + esc(label(p)) + '</option>'; }).join('');
         return '<tr class="' + (r.use ? '' : 'off') + '" data-i="' + r.i + '"><td><input type="checkbox" class="use"' + (r.use ? ' checked' : '') + '></td>' +
           '<td>' + esc(g.t) + (g.nt ? '<div class="mut">' + esc(g.nt) + '</div>' : '') + '</td><td>' + esc(g.gr) + '</td><td class="n">' + g.q + '</td><td class="n">' + yen(g.u) + '</td>' +
-          '<td>' + (r.cands.length ? '<select class="pick">' + opts + '</select>' : '<span class="mut">候補が出ませんでした。下の欄で探してください</span>') +
+          '<td>' + (r.cands.length ? '<div style="display:flex;gap:6px;align-items:center"><select class="pick">' + opts + '</select>' +
+            (r.use && r.pick && r.st !== 'ok' ? '<button class="s okb" style="background:#16a34a;color:#fff;white-space:nowrap">これでOK</button>' : '') + '</div>'
+            : '<span class="mut">候補が出ませんでした。下の欄で探してください</span>') +
           (r.use ? searchBox(r) : '') + '</td><td>' + chip(r) + '</td></tr>';
       }).join('') + '</tbody></table>';
     body(html);
@@ -374,6 +376,8 @@
       tr.querySelector('.use').onchange = function (e) { r.use = e.target.checked; if (r.use && !r.cands.length && !r.searched) { r.searched = 1; matchRow(r).then(drawTable); } else drawTable(); };
       var sel = tr.querySelector('.pick');
       if (sel) sel.onchange = function () { r.pick = r.cands.filter(function (p) { return String(p.id) === sel.value; })[0]; r.st = 'ok'; drawTable(); };
+      var okb = tr.querySelector('.okb');
+      if (okb) okb.onclick = function () { r.st = 'ok'; r.err = ''; drawTable(); };
       var tg = tr.querySelector('.tg');
       if (tg) tg.onclick = function () { r.open = true; drawTable(); var qq = root.querySelector('tr[data-i="' + r.i + '"] .q'); if (qq) qq.focus(); };
       var q = tr.querySelector('.q'), sb = tr.querySelector('.sb');
