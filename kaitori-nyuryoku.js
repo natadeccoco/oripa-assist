@@ -348,8 +348,8 @@
     $('#res').innerHTML = '<div class="msg">探しています…</div>';
     try {
       var qs = /\d+\/[\dA-Za-z\-]+/.test(q) ? ['item_cardnumber=' + encodeURIComponent(q.match(/\d+\/[\dA-Za-z\-]+/)[0])] : [];
-      var m = q.match(/^(.*?)\s*(\d{1,3})$/); // 「リザードンex 201」
-      qs.push('display_name=' + encodeURIComponent((m && m[1] ? m[1] : q.replace(/\d+\/[\dA-Za-z\-]+/, '')).trim() || q));
+      var m = /\//.test(q) ? null : q.match(/^(.*?[^\d\s])\s+(\d{1,3})$/); // 「リザードンex 201」
+      var nmq = (m ? m[1] : q.replace(/\d+\/[\dA-Za-z\-]+/, '')).trim(); if (nmq.length >= 2 || !qs.length) qs.push('display_name=' + encodeURIComponent(nmq || q));
       var got = [];
       for (var i = 0; i < qs.length && !got.length; i++) { var j = await api('/api/store/' + S.sid + '/product?take=200&' + qs[i]); got = (j.products || []); }
       if (m && m[2]) got = got.filter(function (p) { return String(p.item_cardnumber || '').split('/')[0] === m[2].padStart(3, '0') || String(p.item_cardnumber || '').split('/')[0] === m[2]; });
