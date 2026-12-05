@@ -268,6 +268,9 @@
     var m2 = s.match(/\d{1,3}\/\d{1,3}\/([A-Za-z0-9-]+)\//); if (!exp && m2) exp = m2[1];
     var gm = s.match(GRADER), grade = gm ? gm[1].toUpperCase() + gm[2] : '';
     var lvm = s.match(/LV\.?\s*(\d{1,3})/i), lv = lvm ? lvm[1] : '';
+    // 旧裏の弾の記号（RECOREの「LV12HP50NO133-ORG2」の ORG2 など）
+    var pcm = s.match(/NO\s*\d{1,3}-([A-Za-z]+\d*)/), packCode = '';
+    if (pcm) { var c = pcm[1].toUpperCase(); var m3 = c.match(/^(NEOPF|ORG\d|GYM\d|NEO\d|ISLAND|VS|WEB|E\d)/); packCode = m3 ? m3[1] : ''; }
     var old = /LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+|旧裏|ポケットモンスター/i.test(s) || (!!lv && /HP\s*\d+/i.test(s) && !/\d{1,3}\s*\/\s*\d{1,3}/.test(s));
     var pack = /未開封パック|【パック】|1パック|パック単品|バラパック/.test(s) && !/BOX|ボックス/i.test(s);
     var box = !pack && /BOX|ボックス|シュリンク/i.test(s);
@@ -282,8 +285,15 @@
       .replace(/LV\s*\d+\s*HP\s*\d+\s*NO\s*\d+(-[A-Za-z0-9]+)?/ig, ' ').replace(/NO\s*\d{3}(-[A-Za-z0-9]+)?/g, ' ')
       .replace(/\d{1,3}\s*\/\s*[A-Za-z0-9\/-]+/g, ' ').replace(/[A-Za-z]{2,6}#\d{1,4}/g, ' ').replace(GRADER, ' ').replace(/鑑定(済|品)?/g, ' ')
       .replace(/LV\.?\s*\d+/ig, ' ').replace(/\b1ED\)?/g, ' ').replace(/\b\d+th\/\d+\b/g, ' ').replace(/[「」『』]/g, ' ').replace(/\s+/g, ' ').trim();
-    return { num: num, exp: exp, grade: grade, lv: lv, old: old, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
+    return { num: num, exp: exp, grade: grade, lv: lv, old: old, packCode: packCode, unopened: unopened, pack: pack, box: box, overseas: overseas, tag: tag, quoted: quoted, name: name };
   }
+  var PACK_OF = {
+    ORG1: /第1弾拡張パック|拡張パック第1弾$|第1弾スターター|スターターパック$/, ORG2: /ジャングル/, ORG3: /化石/, ORG4: /ロケット団/,
+    GYM1: /リーダーズスタジアム|ジム拡張第1弾/, GYM2: /闇からの挑戦|ジム拡張第2弾/,
+    NEO1: /金、銀|新世界/, NEO2: /遺跡/, NEO3: /めざめる伝説/, NEO4: /闇、そして光/, NEOPF: /プレミアムファイル/,
+    ISLAND: /南の島/, VS: /VS/i, WEB: /web/i
+  };
+  function packHit(pt, p) { var re = pt.packCode && PACK_OF[pt.packCode]; if (!re || !p._item || !p._item.pack) return 0; return re.test(p._item.pack) ? 1 : -1; }
   /* 検索に使う語：日本語を含む長い語を優先（LV/HP/型番の残りなどは使わない） */
   function keyWord(pt) {
     var ws = pt.name.split(/\s+/).filter(function (x) { return x.length >= 2 && !/^(BOX|ボックス|未開封|パック|セット|ポケモン|プロモ|PROMO)$/i.test(x); });
@@ -328,6 +338,7 @@
     if (pt.old && !pt.num && !/カード/.test(p.item_category_display_name || '')) s -= 40;
     if (pt.old && !pt.num && p.item_cardnumber && p.item_cardnumber !== '-') s -= 30;
     if (pt.old && p._item) s += p._item.old ? 25 : -25;
+    var ph = packHit(pt, p); if (ph) s += ph > 0 ? 40 : -30;
     // 値段の近さ：RECOREの買取単価とマイカの買取価格が近い商品を少し優先（BOXとパック、PSAと素の区別に効く）
     var bp = Number(p.buy_price) || 0, u = Number(g.u) || 0;
     if (bp > 0 && u > 0) { var ratio = u / bp; if (ratio >= 0.5 && ratio <= 1.6) s += 15; else if (ratio > 4 || ratio < 0.25) s -= 20; }
@@ -368,6 +379,11 @@
     if (!top) row.st = 'ng';
     else if (isLearned(top) || (top._s >= 75 && (!second || top._s - second._s >= 15) && condOk(top, g))) row.st = 'ok';
     else row.st = 'ch';
+    // 旧裏で型番が無いとき：同じ名前で収録パック違いのカードがあれば、パックが確かめられない限り「確認」
+    if (row.st === 'ok' && pt.old && !pt.num && !isLearned(top)) {
+      var nm0 = norm(top.display_name || ''), others = row.cands.filter(function (p) { return p.item_id !== top.item_id && norm(p.display_name || '') === nm0; });
+      if (others.length && packHit(pt, top) <= 0) row.st = 'ch';
+    }
   }
 
   async function runMatch() {
