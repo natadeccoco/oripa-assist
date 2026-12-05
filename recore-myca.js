@@ -6,7 +6,7 @@
  * RECOREには何も書き込まない。マイカへの書き込みは「マイカに登録」を押したときだけ。 */
 (function () {
   'use strict';
-  var VERSION = '2026-12-04 版D';
+  var VERSION = '2026-12-05 版E';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var FB_TOOL = 'RECORE→マイカ在庫移し';
   var MYCA_URL = 'https://pos.mycalinks.com/auth/arrival';
@@ -55,6 +55,11 @@
     'tr.off td{opacity:.45}' +
     '.msg{padding:10px 12px;border-radius:10px;margin:8px 0;white-space:pre-wrap}.msg.e{background:#fee2e2;color:#991b1b}.msg.i{background:#f1f5f9}.msg.s{background:#dcfce7;color:#166534}.msg.w{background:#fef3c7;color:#92400e}' +
     '.ft{display:flex;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid #eef0f3;background:#fafafa;flex-wrap:wrap}.tot{font-weight:700}' +
+    '.ig{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:6px;max-height:420px;overflow:auto;padding:2px}' +
+    '.it{border:2px solid #e5e7eb;border-radius:10px;padding:5px;cursor:pointer;background:#fff;text-align:left;font:inherit;font-size:11px;line-height:1.35;color:#1d1d22}' +
+    '.it:hover{border-color:#94a3b8}.it.on{border-color:#16a34a;background:#f0fdf4}' +
+    '.it img{width:100%;aspect-ratio:63/88;object-fit:contain;background:#f1f5f9;border-radius:6px;display:block;margin-bottom:4px}' +
+    '.it b{display:block;font-size:12px}' +
     '.mut{color:#64748b;font-size:12px}.st label{display:inline-flex;gap:6px;align-items:center;border:2px solid #cbd5e1;border-radius:10px;padding:6px 14px;font-weight:800;cursor:pointer}.st label.on{border-color:#c8102e;background:#fff1f2;color:#c8102e}' +
     '</style><div class="bg"></div><div class="pn">' +
     '<div class="hd"><b>RECORE → マイカ 在庫移し</b><span class="v">' + VERSION + '</span><span class="sp"></span><button id="fb" class="fbb">意見を送る</button><button id="close">閉じる ×</button></div>' +
@@ -179,6 +184,59 @@
     return (cache[key] = all.filter(function (p) { return !p.deleted; }));
   }
 
+  /* ---------- 旧裏：商品（状態ごと）ではなく「カード単位（item）」で探す ----------
+   * 「ピカチュウ」は商品だと数千件あるが、カード単位なら662件。そこから旧裏の印が付いたものに絞り、
+   * そのカードの商品（状態A〜D）を取り出す。カードには収録パック名と画像が付いている。 */
+  var itemCache = {}, prodOfItemCache = {};
+  async function searchItems(kw, maxPages) {
+    kw = nfkc(kw).trim(); if (!kw) return [];
+    var key = S.sid + '|' + kw; if (itemCache[key]) return itemCache[key];
+    var all = [];
+    for (var page = 0; page < (maxPages || 5); page++) {
+      var got = null;
+      for (var tries = 0; tries < 2 && got === null; tries++) {
+        var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 20000);
+        try { var r = await fetch('/api/store/' + S.sid + '/item?display_name=' + encodeURIComponent(kw) + '&take=200&skip=' + (page * 200), { credentials: 'include', signal: ctl.signal }); if (r.ok) got = (await r.json()).items || []; } catch (e) { } finally { clearTimeout(tm); }
+      }
+      if (got === null) { S.searchFailed = true; break; }
+      all = all.concat(got);
+      if (got.length < 200) break;
+    }
+    return (itemCache[key] = all);
+  }
+  function isOldItem(i) {
+    return i.option3 === '旧裏' || /旧裏/.test(i.keyword || '') || /^(ポケットモンスターカードゲーム|ポケモンカード★neo|ポケモンカード★web|ポケモンカードe)$/.test(i.cardseries || '');
+  }
+  async function productsOfItem(it) {
+    var key = S.sid + '|' + it.id; if (prodOfItemCache[key]) return prodOfItemCache[key];
+    var l = [];
+    try { var r = await fetch('/api/store/' + S.sid + '/product?item_id=' + it.id + '&take=20', { credentials: 'include' }); if (r.ok) l = ((await r.json()).products || []).filter(function (p) { return !p.deleted; }); } catch (e) { }
+    l.forEach(function (p) { p._item = { pack: it.pack_name || '', series: it.cardseries || '', old: isOldItem(it), image: it.image_url || p.image_url || '', rel: (it.release_date || '').slice(0, 10) }; });
+    return (prodOfItemCache[key] = l);
+  }
+  /* kw：探す名前、filterWords：ほかに含むべき言葉（名前・パック名・キーワードのどこかに）、oldOnly：旧裏だけ */
+  async function itemRoute(kw, pt, filterWords, oldOnly) {
+    var items = await searchItems(kw, 5);
+    if (oldOnly) items = items.filter(isOldItem);
+    var fw = (filterWords || []).map(norm).filter(Boolean);
+    if (fw.length) items = items.filter(function (i) { var f = norm([i.displayNameWithMeta, i.display_name, i.pack_name, i.keyword, i.rarity, i.cardseries].join(' ')); return fw.every(function (w) { return f.indexOf(w) >= 0; }); });
+    // 名前が近い順に並べ、上位だけ状態ごとの商品を取りに行く
+    var a = norm(pt.name || kw);
+    items.forEach(function (i) {
+      var b = norm(i.display_name || ''), sc = 0;
+      if (b === a) sc += 50; else if (b.indexOf(a) >= 0 || a.indexOf(b) >= 0) sc += 40 - Math.min(15, Math.abs(b.length - a.length));
+      if (pt.lv) { var lv = (nfkc(i.display_name || '').match(/LV\.?\s*(\d{1,3})/i) || [])[1]; if (lv) sc += lv === pt.lv ? 30 : -30; }
+      i._s = sc;
+    });
+    items.sort(function (x, y) { return y._s - x._s; });
+    var top = items.slice(0, 16), out = [];
+    for (var k = 0; k < top.length; k += 6) {
+      var part = await Promise.all(top.slice(k, k + 6).map(productsOfItem));
+      part.forEach(function (l) { out = out.concat(l); });
+    }
+    return out;
+  }
+
   /* ---------- 照合 ---------- */
   function condWanted(g) {
     var gr = nfkc(g.gr).replace(/\s/g, '');
@@ -269,6 +327,7 @@
     if (pt.lv && /カード/.test(p.item_category_display_name || '')) { var plv = (nm.match(/LV\.?\s*(\d{1,3})/i) || [])[1]; if (plv) s += (plv === pt.lv ? 30 : -30); }
     if (pt.old && !pt.num && !/カード/.test(p.item_category_display_name || '')) s -= 40;
     if (pt.old && !pt.num && p.item_cardnumber && p.item_cardnumber !== '-') s -= 30;
+    if (pt.old && p._item) s += p._item.old ? 25 : -25;
     // 値段の近さ：RECOREの買取単価とマイカの買取価格が近い商品を少し優先（BOXとパック、PSAと素の区別に効く）
     var bp = Number(p.buy_price) || 0, u = Number(g.u) || 0;
     if (bp > 0 && u > 0) { var ratio = u / bp; if (ratio >= 0.5 && ratio <= 1.6) s += 15; else if (ratio > 4 || ratio < 0.25) s -= 20; }
@@ -288,9 +347,10 @@
       if (pt.quoted) add(await search(pt.quoted));
       var w = keyWord(pt);
       if (pt.box && (pt.quoted || w)) add(await search((pt.quoted || w) + ' BOX'));
-      if (w && w !== pt.quoted) add(await search(w, pt.old ? 5 : 2));   // 旧裏は同名カードが多いので深く探す
+      if (w && pt.old) add(await itemRoute(w, pt, [], true));          // 旧裏はカード単位で探す（同名カードが多いため）
+      if (w && w !== pt.quoted && (!pt.old || !list.length)) add(await search(w, pt.old ? 5 : 2));
       // 「ウィンディ」と「ウインディ」のような小さい字の揺れ
-      if (w && /[ァィゥェォ]/.test(w)) add(await search(w.replace(/[ァィゥェォ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 1); }), pt.old ? 5 : 2));
+      if (w && /[ァィゥェォ]/.test(w)) { var wb = w.replace(/[ァィゥェォ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 1); }); add(pt.old ? await itemRoute(wb, pt, [], true) : await search(wb, 2)); }
     }
     if (!list.length) { var w2 = keyWord(pt); if (w2 && w2.length > 4) add(await search(w2.slice(0, 4))); }
     function isLearned(p) { return learned && learned.full && nfkc(fullName(p)) === nfkc(learned.full) && condOk(p, g); }
@@ -331,6 +391,27 @@
     if (!r.pick) return '<span class="chip ng">❌ 見つからない</span>';
     return r.st === 'ok' ? '<span class="chip ok">✅ 一致</span>' : '<span class="chip ch">⚠️ 確認</span>';
   }
+  /* 画像で選ぶ：候補をカード単位（絵柄ごと）に画像で並べる。旧裏で未確定のときは最初から開く */
+  function itemGroups(r) {
+    var by = {}, order = [];
+    r.cands.forEach(function (p) { var k = p.item_id; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(p); });
+    return order.map(function (k) { var ps = by[k]; var best = ps.filter(function (p) { return condOk(p, r.g); })[0] || ps[0]; return { id: k, ps: ps, rep: best }; });
+  }
+  function imgBox(r) {
+    if (r.showImg == null) r.showImg = !!(parseTitle(r.g.t).old && r.st !== 'ok');
+    var gs = itemGroups(r);
+    if (!r.showImg) return '<div><button class="s ib" style="margin-top:4px">🖼 画像で選ぶ（' + gs.length + '種類）</button></div>';
+    return '<div style="margin-top:6px"><button class="s ib">🖼 画像をしまう</button> <span class="mut">絵柄で選んでください（状態はRECOREのグレードに合わせて選ばれます）</span></div>' +
+      '<div class="ig">' + gs.map(function (gr) {
+        var p = gr.rep, it = p._item || {}, img = it.image || p.image_url || '';
+        var on = r.pick && r.pick.item_id === gr.id;
+        var sub = it.pack || [p.item_expansion, p.item_cardnumber, p.item_rarity].filter(Boolean).join(' ');
+        return '<button class="it' + (on ? ' on' : '') + '" data-item="' + gr.id + '">' +
+          (img && !/noimage/.test(img) ? '<img loading="lazy" src="' + esc(img) + '">' : '<img alt="画像なし">') +
+          '<b>' + esc(p.display_name || fullName(p)) + '</b>' + (sub ? '<span class="mut">' + esc(sub) + '</span><br>' : '') +
+          '<span>' + esc(condName(p) || '') + '・在庫' + (p.stock_number || 0) + '</span></button>';
+      }).join('') + '</div>';
+  }
   /* 行ごとの検索欄：候補が無い・見つからない・検索失敗のときは最初から開いておく */
   function searchBox(r) {
     var need = !r.cands.length || !r.pick || r.err;
@@ -345,15 +426,24 @@
   async function manualSearch(r, text) {
     var words = nfkc(text).split(/[\s　]+/).filter(Boolean);
     if (!words.length) return;
+    var pt = parseTitle(r.g.t);
+    var wantOld = pt.old || words.some(function (w) { return /旧裏/.test(w); });
+    words = words.filter(function (w) { return !/^旧裏$/.test(w); });
+    if (!words.length) return;
     var main = words.slice().sort(function (a, b) { return b.length - a.length; })[0];
+    var rest = words.filter(function (w) { return w !== main; });
     S.searchFailed = false;
-    var l = await search(main, 5);
-    var rest = words.filter(function (w) { return w !== main; }).map(norm);
-    if (rest.length) l = l.filter(function (p) { var f = norm(fullName(p) + ' ' + (p.item_cardnumber || '') + ' ' + (p.item_expansion || '') + ' ' + condName(p)); return rest.every(function (w) { return f.indexOf(w) >= 0; }); });
-    var pt = parseTitle(r.g.t); l.forEach(function (p) { p._s = score(p, r.g, pt); }); l.sort(function (a, b) { return b._s - a._s; });
+    var l;
+    if (wantOld) l = await itemRoute(main, { name: main, lv: pt.lv }, rest, true);   // 旧裏：カード単位で探す（パック名でもしぼれる）
+    else {
+      l = await search(main, 5);
+      var rn = rest.map(norm);
+      if (rn.length) l = l.filter(function (p) { var f = norm(fullName(p) + ' ' + (p.item_cardnumber || '') + ' ' + (p.item_expansion || '') + ' ' + condName(p)); return rn.every(function (w) { return f.indexOf(w) >= 0; }); });
+      if (!l.length) l = await itemRoute(main, { name: main }, rest, false);           // 商品で出ないときはカード単位でも探す
+    } l.forEach(function (p) { p._s = score(p, r.g, pt); }); l.sort(function (a, b) { return b._s - a._s; });
     r.use = true; r.err = '';
     if (!l.length) { r.msg = (S.searchFailed ? 'マイカの検索が応答しませんでした。もう一度押してください' : '「' + text + '」は見つかりません。言葉を短くするか、型番（例：142/103）で探してください'); return; }
-    r.cands = l.slice(0, 60); r.pick = r.cands[0]; r.st = 'ch';
+    r.cands = l.slice(0, 60); r.pick = r.cands[0]; r.st = 'ch'; r.showImg = true;
     r.msg = l.length + '件見つかりました。上の一覧から正しい商品（状態も）を選んでください' + (l.length > 60 ? '（多いので上位60件。言葉を足すとしぼれます）' : '');
     r.open = true;
   }
@@ -370,6 +460,7 @@
           '<td>' + (r.cands.length ? '<div style="display:flex;gap:6px;align-items:center"><select class="pick">' + opts + '</select>' +
             (r.use && r.pick && r.st !== 'ok' ? '<button class="s okb" style="background:#16a34a;color:#fff;white-space:nowrap">これでOK</button>' : '') + '</div>'
             : '<span class="mut">候補が出ませんでした。下の欄で探してください</span>') +
+          (r.use && r.cands.length ? imgBox(r) : '') +
           (r.use ? searchBox(r) : '') + '</td><td>' + chip(r) + '</td></tr>';
       }).join('') + '</tbody></table>';
     body(html);
@@ -380,6 +471,15 @@
       tr.querySelector('.use').onchange = function (e) { r.use = e.target.checked; if (r.use && !r.cands.length && !r.searched) { r.searched = 1; matchRow(r).then(drawTable); } else drawTable(); };
       var sel = tr.querySelector('.pick');
       if (sel) sel.onchange = function () { r.pick = r.cands.filter(function (p) { return String(p.id) === sel.value; })[0]; r.st = 'ok'; drawTable(); };
+      var ib = tr.querySelector('.ib');
+      if (ib) ib.onclick = function () { r.showImg = !r.showImg; drawTable(); };
+      tr.querySelectorAll('.it').forEach(function (t) {
+        t.onclick = function () {
+          var gr = itemGroups(r).filter(function (x) { return String(x.id) === t.dataset.item; })[0];
+          if (!gr) return;
+          r.pick = gr.rep; r.st = 'ok'; r.err = ''; drawTable();
+        };
+      });
       var okb = tr.querySelector('.okb');
       if (okb) okb.onclick = function () { r.st = 'ok'; r.err = ''; drawTable(); };
       var tg = tr.querySelector('.tg');
