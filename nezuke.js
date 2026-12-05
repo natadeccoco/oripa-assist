@@ -16,7 +16,7 @@
   try { if (window.__ndkNezukeStop) window.__ndkNezukeStop(); } catch (e) { } // 前に開いたツールの承認チェックを止める（二重に反映・印刷しないように）
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 版N';
+  var VERSION = '2026-12-05 版O';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -91,19 +91,25 @@
     var m = s.match(/状態\s*([A-D]-?)/); return m ? m[1] : '';
   }
   function model(n) { var m = String(n || '').normalize('NFKC').match(/([A-Za-z][A-Za-z0-9\-\+]*)\s+(\d{1,3})\/(\d{1,3}|[A-Za-z\-]+)/); return m ? { set: m[1], no: m[2], tot: m[3] } : null; }
+  // 2026-12-05 VS・e・neo などの「（091/141 ☆）」のように弾の記号がない番号。旧裏と間違えて「ラッシュにありません」になっていた（横浜の受付6）
+  function bareNo(n) { var m = String(n || '').normalize('NFKC').replace(/《[^》]*》/g, '').match(/[（(][^）)]*?(\d{1,3})\/(\d{2,3})(?!\d)/); return m ? { set: '', no: m[1], tot: m[2], bare: true } : null; }
   function cardName(n) { return String(n || '').normalize('NFKC').replace(/《[^》]*》/g, '').replace(/[（(].*$/, '').trim(); }
 
   /* ---------- カードラッシュ（中継から一覧を読む） ---------- */
-  var rushCache = {};
+  var rushCache = {}, rushBusy = 0, rushWait = [];
+  function rushSlot() { if (rushBusy < 4) { rushBusy++; return Promise.resolve(); } return new Promise(function (r) { rushWait.push(r); }); }
+  function rushFree() { var n = rushWait.shift(); if (n) n(); else rushBusy--; }
   // 2026-12-01 ラッシュの商品名は「&amp;」のような書き方のまま届く。そのままだと「ピカチュウ&ゼクロムGX」などの&入りの名前が一致せず、
   // 全部の状態で「ラッシュにありません」になっていた（横浜・寺田さんの意見）。読む前に元の文字に戻す
   function unent(s) { return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); }); }
   async function rushList(q) {
     if (rushCache[q]) return rushCache[q];
     var p = (async function () {
-      for (var a = 0; a < 2; a++) {
-        try { var j = await fetch(RUSH + encodeURIComponent(q)).then(function (r) { return r.json(); }); if (j && j.ok) return (j.items || []).map(function (x) { x.nm = unent(x.nm); x.set = unent(x.set); return x; }); } catch (e) { }
-        await new Promise(function (r) { setTimeout(r, 1200); });
+      // 2026-12-05 カードの多い買取（40種類以上）で一度に読みに行くと中継が混んで「読めませんでした」になることがあった → 同時に4件まで・3回まで取り直す
+      for (var a = 0; a < 3; a++) {
+        await rushSlot();
+        try { var j = await fetch(RUSH + encodeURIComponent(q)).then(function (r) { return r.json(); }); if (j && j.ok) return (j.items || []).map(function (x) { x.nm = unent(x.nm); x.set = unent(x.set); return x; }); } catch (e) { } finally { rushFree(); }
+        await new Promise(function (r) { setTimeout(r, 1200 * (a + 1)); });
       }
       throw new Error('カードラッシュを読めませんでした');
     })();
@@ -114,7 +120,7 @@
   function rItem(x, use, note) { return { price: x.price, so: x.so, st: x.st, url: 'https://www.cardrush-pokemon.jp/product/' + x.id, nm: x.nm, use: use, note: note || '' }; }
   function mirOf(t) { var m = String(t || '').normalize('NFKC').match(/([ァ-ヶー]*)ミラー/); return m ? m[1] + 'ミラー' : ''; }
   async function rushSingle(name, cond, psaGrade, hint) {
-    var md = model(name), cname = cardName(name);
+    var md = model(name) || bareNo(name), cname = cardName(name);
     if (!cname) return { why: '名前がわかりません' };
     if (!md) return psaGrade ? { why: '型番がない（旧裏）PSAは自動で探せません' } : rushOld(name, cond, hint); // 2026-12-04 旧裏も探す
     // ラッシュには「LV.34」が付かない名前もある（R団のサンダー LV.34 → R団のサンダー(25th)）→ 見つからなければLVを外して探し直す
@@ -136,6 +142,7 @@
         return true;
       });
     }
+    if (md.bare && !items.length && !psaGrade) return rushOld(name, cond, hint); // 弾の記号がない番号で見つからなければ、型番なし（旧裏）として探す
     if (myMir === 'ミラー') { // ミラーの種類が何通りもあるときは「ミラー」そのものを優先、それでも決まらなければ出さない
       var kinds = {}; items.forEach(function (x) { kinds[mirOf((x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '').match(/\(([^)]*)\)/g) || []).join(' '))] = 1; });
       var ks = Object.keys(kinds);
@@ -180,7 +187,7 @@
     if (promo && names().length > 1) { var pr = items.filter(function (x) { return /【P】|キャンペーン|プロモ|\((?!マーク)[^)]+\)/.test(x.nm.replace(/^〔[^〕]*〕/, '')); }); if (pr.length) items = pr; }
     var exact = items.filter(function (x) { return base(x) === N(cname); });
     if (exact.length) items = exact;
-    if (!items.length) return { why: 'ラッシュにこの旧裏がありません' };
+    if (!items.length) return { why: 'ラッシュに見つかりません（型番のないカード）' };
     if (names().length > 1) { // マイカの旧裏はLVが名前に無く、ラッシュに同じ名前が何種類もある（リザードン LV.76 と LV.78 など）
       // → マイカの相場（なければ買取表÷0.7）にいちばん近いものを仮に選び、ほかの候補も出してスタッフが選び直せるようにする
       var groups = {}; items.forEach(function (x) { var k = base(x); (groups[k] = groups[k] || []).push(x); });
