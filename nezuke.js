@@ -15,7 +15,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-04 版L';
+  var VERSION = '2026-12-05 版M';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -352,7 +352,12 @@
     '<div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button class="b r" id="go" disabled>マイカに反映・承認を依頼</button><button class="b g" id="clear">全部やめる</button><label style="display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" id="label"> 反映したらラベルを印刷する</label></div><div id="result"></div></div></div>' +
     '</div></div></div>';
   var $ = function (s) { return R.querySelector(s); };
-  $('#close').onclick = function () { clearInterval(S.pollT); host.remove(); };
+  $('#close').onclick = function () { // 承認待ちが残っているときは、閉じると承認後に反映されないことを知らせる（2回押したら閉じる）
+    var pend = store('ndk_nezuke_pend') || {}, n = 0;
+    for (var id in pend) if (pend[id].sid === S.sid) n += pend[id].items.length;
+    if (n && !S.closeOk) { S.closeOk = true; $('#result').innerHTML = '<div class="st ng" style="font-size:15px">⚠️ 承認待ち・反映待ちのカードが ' + n + '枚あります。<br>ツールを閉じると、承認されてもマイカに反映されず、ラベルも出ません（次にツールを開いたときに反映します）。<br><b>手でマイカの価格を変えずに、このままツールを開いておいてください。</b><br>それでも閉じるときは、もう一度「×」を押してください。</div>'; $('#result').scrollIntoView({ block: 'center' }); setTimeout(function () { S.closeOk = false; }, 15000); return; }
+    clearInterval(S.pollT); host.remove();
+  };
   $('#staff').value = S.staff;
   $('#staff').onchange = function () { S.staff = this.value.trim(); try { localStorage.setItem('ndk_hanbai_staff', S.staff); } catch (e) { } };
   $('#reload').onclick = function () { S.tab === 'buy' ? loadTxs() : S.tab === 'stock' ? loadStocks() : search(($('#q') || {}).value || ''); loadList(); };
@@ -737,7 +742,7 @@
         pend[j.id] = { sid: S.sid, at: Date.now(), items: ap.map(function (c) { return { log: logLine(c, '承認後に反映', ''), pid: c.id, price: c.price, name: c.name, qty: $('#label').checked && !c.nolabel && c.stock > 0 ? c.qty : 0, stock: c.stock }; }) };
         store('ndk_nezuke_pend', pend);
         ap.forEach(function (c) { c.state = 'wait'; c.req = j.id; drawLine(c); });
-        msgs.push('<div class="st wait">LINE WORKSの店舗グループに ' + ap.length + '件の承認を依頼しました（' + esc(j.id) + '）。承認されたら自動でマイカに反映します。<br>※このツールを閉じていた場合は、次に開いたときに反映します。</div>');
+        msgs.push('<div class="st wait">LINE WORKSの店舗グループに ' + ap.length + '件の承認を依頼しました（' + esc(j.id) + '）。承認されたら自動でマイカに反映し、ラベルも印刷します。<br><b>承認されるまで、このツールを閉じず、マイカの価格も手で変えないでください。</b>（閉じた場合は、次に開いたときに反映します）</div>');
       } catch (e) { msgs.push('<div class="st ng">承認の依頼を送れませんでした：' + esc(e.message) + '</div>'); }
     }
     var logs = [];
