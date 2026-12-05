@@ -639,5 +639,5 @@
   function note(h) { var r = $('#result'); if (r) r.innerHTML += h; var a = $('#apst'); if (a) a.remove(); }
   if (Object.keys(pendAll()).length) setTimeout(watchPend, 3000); // 前に送った承認依頼の続き（ツールを閉じていても、次に開いたときに反映）
 
-  window.__ndkNyuryokuDebug = { S: S, tablePrice: tablePrice, rushStates: rushStates, search: search };
+  window.__ndkNyuryokuDebug = { S: S, tablePrice: tablePrice, rushStates: rushStates, search: search, sheet: function () { return sheetImages(S.lines.reduce(function (s, L) { return s + L.unit * L.cnt; }, 0)); } };
 })();
