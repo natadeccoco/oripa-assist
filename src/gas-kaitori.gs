@@ -151,6 +151,8 @@ function kaitoriPost(d) {
   var imgErr = '';
   var snk = ''; try { snk = kSnkrText(d.lines); } catch (e) { console.error('スニダン: ' + e); }
   send(ch, { type: 'text', text: (head + (d.comment ? '\nコメント：' + d.comment : '') + snk).slice(0, 1990) });
+  var sale = kSaleText(d.lines); // 買取入力ツール（試作）：販売価格もいっしょに承認（承認されたらツールがマイカに反映）
+  if (sale) kSplit(sale).forEach(function (x) { try { send(ch, { type: 'text', text: x }); } catch (e) { console.error('販売価格送信: ' + e); } });
   var rush = ''; try { rush = kRushText(d.lines); } catch (e) { console.error('ラッシュ: ' + e); }
   if (rush) kSplit(rush).forEach(function (x) { try { send(ch, { type: 'text', text: x }); } catch (e) { console.error('ラッシュ送信: ' + e); } });
   var sentSheet = false;
@@ -287,7 +289,7 @@ function kCheck(d) {
 /* ---------- 差し戻し：カードごとの指示（価格・買取しない・状態・枚数）を画像付きで店舗に送る ---------- */
 function kParse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function kLinesJson(lines) {
-  var ls = (lines || []).map(function (q) { return { n: q.n, cond: q.cond || '', cnt: q.cnt, unit: q.unit, ref: q.ref || '', pid: q.pid || '', img: q.img || '' }; });
+  var ls = (lines || []).map(function (q) { return { n: q.n, cond: q.cond || '', cnt: q.cnt, unit: q.unit, ref: q.ref || '', pid: q.pid || '', img: q.img || '', sale: q.sale || '', now: q.now || '', how: q.how || '' }; });
   var t = JSON.stringify(ls); if (t.length > 45000) { ls.forEach(function (q) { q.img = ''; }); t = JSON.stringify(ls).slice(0, 45000); }
   return t;
 }
@@ -589,6 +591,15 @@ function kRushPrice(n, cond) {
   else out = { want: want, price: 0, why: '他社に状態' + want + 'なし' };
   c.put(key, JSON.stringify(out), 3 * 3600);
   return out;
+}
+function kSaleText(lines) { // 買取入力ツールから来た依頼だけ：カードごとの買取の内訳と販売価格
+  var yen = function (n) { return Number(n || 0).toLocaleString() + '円'; };
+  var ls = (lines || []).filter(function (q) { return Number(q.sale) > 0 || q.how; });
+  if (!ls.length) return '';
+  return '💰 販売価格もいっしょに承認（承認されたら自動でマイカに反映）\n' + ls.map(function (q) {
+    return '・' + String(q.n).replace(/《[^》]*》/g, '').slice(0, 34) + ' ' + (q.cond || '') + '\n　買取 ' + yen(q.unit) + (q.cnt > 1 ? ' ×' + q.cnt : '') + (q.how ? '（' + q.how + '）' : '') +
+      '\n　→ 販売 ' + (Number(q.sale) > 0 ? yen(q.sale) : '未入力') + (Number(q.now) > 0 ? '（今 ' + yen(q.now) + '）' : '') + (Number(q.sale) > 0 && q.unit ? '／粗利' + Math.round((q.sale - q.unit) / q.sale * 100) + '%' : '');
+  }).join('\n');
 }
 function kRushText(lines) { // 承認依頼の文章に付ける：シングルの状態B・C・D（全部）
   if (!K_RUSH_ON) return ''; // カードラッシュがGoogleのサーバーからの読み込みを拒否（403）するため止めている

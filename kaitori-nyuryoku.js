@@ -10,7 +10,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nyuryoku-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 試作C';
+  var VERSION = '2026-12-05 試作D';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -482,7 +482,7 @@
       '<span class="' + (need ? 'err' : '') + '">' + esc(al.why) + ' ' + yen(al.line) + (need ? '：本部の承認が必要' : '：承認なし') + '</span>' + (saleAp ? '<span class="err">販売価格5万円以上 ' + saleAp + '件</span>' : '') + '</div>' +
       (zero ? '<div class="st ng">買取単価が0円の行が' + zero + '行あります</div>' : '') +
       (S.lines.filter(overRush).length ? '<div class="st ng">他社の販売価格以上で買っている行が' + S.lines.filter(overRush).length + '行あります</div>' : '') +
-      '<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"><button class="b r" id="write"' + (can && !zero && !S.busy ? '' : ' disabled') + '>マイカに書き込む（査定完了）</button>' +
+      '<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"><button class="b r" id="write"' + (can && !zero && !S.busy ? '' : ' disabled') + '>' + (need || saleAp ? 'マイカに書き込んで承認を依頼' : 'マイカに書き込む（査定完了）') + '</button>' +
       (can ? '' : '<span class="err" style="align-self:center">試作のため、この店ではマイカに書き込めません</span>') + '</div>' : '';
     if ($('#write')) $('#write').onclick = writeMyca;
   }
@@ -491,6 +491,7 @@
   async function writeMyca() {
     if (S.busy || !S.tx || !WRITE_OK[S.sid]) return;
     var tot = S.lines.reduce(function (s, L) { return s + L.unit * L.cnt; }, 0);
+    S.staff = $('#staff').value.trim(); if (!S.staff) { $('#result').innerHTML = '<div class="st ng">上の「担当」に名前を入れてください</div>'; return; }
     if (!confirm('受付' + (S.tx.reception_number || '') + 'に ' + S.lines.length + '行・' + yen(tot) + ' を書き込んで「査定完了」にします。\n（マイカで入れていた明細は、この内容に置き換わります。会計はしません）')) return;
     S.busy = true; drawSum(); $('#result').innerHTML = '<div class="st wait">マイカに書き込んでいます…</div>';
     try {
@@ -503,11 +504,73 @@
       var j = await api('/api/store/' + S.sid + '/transaction?id=' + S.tx.id), t = ((j && j.transactions) || [])[0] || {};
       if (t.status !== 'draft' || Number(t.total_price) !== tot) throw new Error('書き込んだあとの合計が合いません（マイカ ' + yen(t.total_price) + '・状態 ' + t.status + '）。マイカの受付を確認してください');
       try { localStorage.setItem('ndk_nyuryoku_sale_' + S.tx.id, JSON.stringify(S.lines.map(function (L) { return { pid: L.pid, sale: L.sale, how: L.saleManual ? '手入力' : L.saleHow, cond: L.cond, pct: L.pct, kizu: L.kizu, cent: L.cent, manual: L.manual }; }))); } catch (e) { }
-      $('#result').innerHTML = '<div class="st ok">受付' + esc(S.tx.reception_number || '') + 'に書き込みました（査定完了・' + yen(tot) + '）。会計はマイカの「買取会計」で行ってください。</div>';
+      $('#result').innerHTML = '<div class="st ok">受付' + esc(S.tx.reception_number || '') + 'に書き込みました（査定完了・' + yen(tot) + '）。</div>';
+      if (tot >= approvalLine().line || S.lines.some(function (L) { return L.sale >= SALE_LINE || L.now >= SALE_LINE; })) await sendApproval(tot);
+      else $('#result').innerHTML += '<div class="st info">承認はいりません。会計はマイカの「買取会計」で行ってください。販売価格は会計のあと「販売値付け」で入れてください。</div>';
       await loadRecs(); S.tx = S.recs.find(function (x) { return x.id === t.id; }) || S.tx; drawRecs();
     } catch (e) { $('#result').innerHTML = '<div class="st ng">書き込めませんでした：' + esc(e.message) + '</div>'; }
     S.busy = false; drawSum();
   }
+
+  /* ---------- 承認依頼（買取額＋販売価格をまとめて）→ 承認されたら販売価格をマイカに反映 ---------- */
+  function howOf(L) {
+    if (L.manual || L.pct == null) return '金額を手入力';
+    return (L.psa ? 'PSA10 ' : L.cond + ' ') + L.pct + '%' + (L.kizu ? '−傷' + L.kizu + '%' : '') + (L.cent ? '−センタリング' + L.cent + '%' : '') + (L.kizu || L.cent ? '＝' + eff(L) + '%' : '');
+  }
+  function pendAll() { try { return JSON.parse(localStorage.getItem('ndk_nyuryoku_pend') || '{}'); } catch (e) { return {}; } }
+  function pendSave(o) { try { localStorage.setItem('ndk_nyuryoku_pend', JSON.stringify(o)); } catch (e) { } }
+  async function sendApproval(tot) {
+    $('#result').innerHTML += '<div class="st wait" id="apst">承認依頼を送っています…</div>';
+    var al = approvalLine();
+    var lines = S.lines.map(function (L) {
+      return { n: L.name, cond: L.psa ? 'PSA10' : '状態' + L.cond, cat: 'カード', cnt: L.cnt, unit: L.unit, ref: L.ref || '', pid: L.pid, img: L.img || '', sale: L.sale || '', now: L.now || '', how: howOf(L) };
+    });
+    var body = { action: 'kaitori', kind: 'approval', store: S.sid === 390 ? 'テスト' : SHORT[S.sid], requester: S.staff, staff: S.staff, customer: S.tx.customer_name || '',
+      total: tot, line: al.line, reason: '', warnCount: S.lines.filter(overRush).length, warnText: S.lines.filter(overRush).map(function (L) { return cardName(L.name) + '：' + overRush(L); }).join('\n'),
+      text: lines.map(function (q) { return '・' + q.n + ' ' + q.cond + ' ×' + q.cnt + '　' + yen(q.unit) + '（' + q.how + '）' + (q.sale ? '　販売 ' + yen(q.sale) : ''); }).join('\n'),
+      comment: '買取入力ツール（試作）から。販売価格もいっしょに承認' + (S.sid === 390 ? '（通販店でのテスト）' : ''), reception: S.tx.reception_number || '', lines: lines, txId: S.tx.id };
+    try {
+      var j = await fetch(GAS, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+      if (!j.ok) throw new Error(j.error || '送信できませんでした');
+      var pend = pendAll();
+      pend[j.id] = { sid: S.sid, tx: S.tx.id, rec: S.tx.reception_number || '', staff: S.staff, at: Date.now(), items: S.lines.filter(function (L) { return L.sale > 0 && L.sale !== L.now; }).map(function (L) { return { pid: L.pid, sale: L.sale, now: L.now, name: L.name, cond: L.psa ? 'PSA10' : '状態' + L.cond, cost: L.unit, how: L.saleManual ? '手入力' : (L.saleHow || '') }; }) };
+      pendSave(pend);
+      $('#apst').outerHTML = '<div class="st wait" id="apst">承認依頼を送りました（' + esc(j.id) + '）。' + (S.sid === 390 ? '通販店のテストなので、役員の買取警告グループに届きます。' : '') + '承認されたら、販売価格を自動でマイカに入れます。承認されるまで会計しないでください。</div>';
+      watchPend();
+    } catch (e) { $('#apst').outerHTML = '<div class="st ng">承認依頼を送れませんでした：' + esc(e.message) + '（マイカへの書き込みは済んでいます）</div>'; }
+  }
+  var watchT = null;
+  function watchPend() { clearInterval(watchT); checkPend(); watchT = setInterval(checkPend, 8000); }
+  async function checkPend() {
+    var pend = pendAll(), ids = Object.keys(pend);
+    if (!ids.length) { clearInterval(watchT); return; }
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i], p = pend[id];
+      if (Date.now() - p.at > 3 * 864e5) { delete pend[id]; continue; }
+      try {
+        var j = await gas({ action: 'kstatus', id: id });
+        if (j.status === '承認待ち') continue;
+        if (j.status === '承認') {
+          var ok = 0, ng = [], logs = [];
+          for (var k = 0; k < p.items.length; k++) {
+            var it = p.items[k];
+            try {
+              await api('/api/store/' + p.sid + '/product/' + it.pid, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ specific_sell_price: it.sale }) });
+              var q = ((await api('/api/store/' + p.sid + '/product?id=' + it.pid)).products || [])[0];
+              if (!q || Number(q.specific_sell_price) !== Number(it.sale)) throw new Error('マイカの価格が変わっていません');
+              ok++; logs.push({ pid: it.pid, name: it.name, kind: 'シングル', cond: it.cond, cost: it.cost, now: it.now, price: it.sale, how: it.how, result: '承認後に反映（買取入力）', req: id, tx: p.tx, rec: p.rec });
+            } catch (e) { ng.push(cardName(it.name) + '：' + e.message); }
+          }
+          if (logs.length) fetch(GAS, { method: 'POST', body: JSON.stringify({ action: 'nezuke', store: p.sid === 390 ? 'テスト' : SHORT[p.sid], staff: p.staff, lines: logs }) }).catch(function () { });
+          note('<div class="st ok">承認されました（' + esc(id) + '・' + esc(j.by || '') + '）。販売価格を' + ok + '件マイカに入れました。会計はマイカの「買取会計」で行ってください。</div>' + (ng.length ? '<div class="st ng">入れられなかったもの：<br>' + ng.map(esc).join('<br>') + '</div>' : ''));
+        } else note('<div class="st ng">' + esc(j.status || '') + '（' + esc(id) + '・' + esc(j.by || '') + '）：販売価格はマイカに入れていません。' + (j.status === '差し戻し' ? '内容を直して、もう一度書き込んでください。' : '') + '</div>');
+        delete pend[id];
+      } catch (e) { }
+    }
+    pendSave(pend);
+  }
+  function note(h) { var r = $('#result'); if (r) r.innerHTML += h; var a = $('#apst'); if (a) a.remove(); }
+  if (Object.keys(pendAll()).length) setTimeout(watchPend, 3000); // 前に送った承認依頼の続き（ツールを閉じていても、次に開いたときに反映）
 
   window.__ndkNyuryokuDebug = { S: S, tablePrice: tablePrice, rushStates: rushStates, search: search };
 })();
