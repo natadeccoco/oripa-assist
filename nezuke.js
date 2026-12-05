@@ -16,7 +16,7 @@
   try { if (window.__ndkNezukeStop) window.__ndkNezukeStop(); } catch (e) { } // 前に開いたツールの承認チェックを止める（二重に反映・印刷しないように）
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 版P';
+  var VERSION = '2026-12-05 版Q';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -153,7 +153,7 @@
       return g ? rItem(g, 'PSA' + psaGrade) : { why: 'ラッシュにPSA' + psaGrade + 'がありません' };
     }
     var by = {}; items.forEach(function (x) { var st = rState(x.nm); if (st && !by[st]) by[st] = x; });
-    if (by[cond]) return rItem(by[cond], cond);
+    if (by[cond]) return Object.assign(rItem(by[cond], cond), { aPrice: (by.A || by['A-'] || {}).price || 0 });
     return { why: 'ラッシュに状態' + cond + 'がありません', other: Object.keys(by).map(function (k) { return k + ' ' + yen(by[k].price); }).join('／') };
   }
   // 旧裏（型番なし）：買取チェック（GAS kRushPrice）と同じ探し方。「名前 旧裏」で探し、LV・★●◆・PROMO・光沢で1枚に絞る。
@@ -201,13 +201,13 @@
       });
       var target = hint || 0, pick = cands[0];
       if (target) cands.forEach(function (c) { if (c.ref && Math.abs(Math.log(c.ref / target)) < Math.abs(Math.log((pick.ref || 1) / target))) pick = c; });
-      var list = cands.map(function (c) { return { label: c.label, hit: c.st[cond] ? rItem(c.st[cond], cond) : null, other: Object.keys(c.st).map(function (k) { return k + ' ' + yen(c.st[k].price); }).join('／') }; });
+      var list = cands.map(function (c) { return { label: c.label, hit: c.st[cond] ? Object.assign(rItem(c.st[cond], cond), { aPrice: (c.st.A || c.st['A-'] || {}).price || 0 }) : null, other: Object.keys(c.st).map(function (k) { return k + ' ' + yen(c.st[k].price); }).join('／') }; });
       var chosen = list[cands.indexOf(pick)];
       if (chosen.hit) { chosen.hit.cands = list; chosen.hit.guess = true; chosen.hit.label = chosen.label; return chosen.hit; }
       return { why: 'ラッシュに同じ名前の旧裏が' + cands.length + '種類あり、近い「' + chosen.label + '」に状態' + cond + 'がありません', cands: list };
     }
     var by = {}; items.forEach(function (x) { var st = rState(x.nm); if (st && !by[st]) by[st] = x; });
-    if (by[cond]) return rItem(by[cond], cond);
+    if (by[cond]) return Object.assign(rItem(by[cond], cond), { aPrice: (by.A || by['A-'] || {}).price || 0 });
     return { why: 'ラッシュに状態' + cond + 'がありません', other: Object.keys(by).map(function (k) { return k + ' ' + yen(by[k].price); }).join('／') };
   }
   async function rushBox(name, cond) {
@@ -224,7 +224,7 @@
     var by = {}, kinds = {};
     items.forEach(function (x) { var st = rState(x.nm); if (!st) return; kinds[N(x.nm.replace(/^〔[^〕]*〕/, ''))] = 1; if (!by[st]) by[st] = x; });
     if (Object.keys(kinds).length > 1) return { why: 'ラッシュに似たBOXが' + Object.keys(kinds).length + '種類あり、決められません' };
-    if (by[cond]) return rItem(by[cond], cond);
+    if (by[cond]) return Object.assign(rItem(by[cond], cond), { aPrice: (by.A || by['A-'] || {}).price || 0 });
     return { why: 'ラッシュに' + (cond === 'A' ? '未開封BOX' : '状態' + cond + 'のBOX') + 'がありません' };
   }
 
@@ -257,8 +257,10 @@
         if (!c.cond) { c.err = 'マイカの状態がわからないので、価格を手で入れてください'; return; }
         var hint = c.market || (c.buyTable ? c.buyTable / 0.7 : 0);
         c.ref = c.pickRef || await rushSingle(c.name, c.cond, null, hint);
-        // 2026-12-05 ラッシュの価格がマイカの相場と8倍以上ちがうときは、別のカード（コンテスト景品など）を拾った可能性があるので使わない
-        if (!c.pickRef && c.ref.price && hint > 0 && (c.ref.price > hint * 8 || c.ref.price * 8 < hint)) c.ref = { why: 'ラッシュの価格（' + yen(c.ref.price) + '「' + String(c.ref.nm || '').replace(/^〔[^〕]*〕/, '').replace(/\{.*$/, '') + '」）がマイカの相場（' + yen(Math.round(hint)) + '）と大きく違い、別のカードの可能性があるため使いません', cands: c.ref.cands };
+        // 2026-12-05 別のカード（コンテスト景品など）を拾っていないかの確認：ラッシュの同じカードの「状態A（なければA-）」の価格と、マイカの相場（状態A）が8倍以上ちがうときは使わない。
+        // 旧裏は状態で値段が大きく変わる（ルギア LV.45★ A 598,000円／C 21,800円）ので、B・C・Dの価格ではなく同じカードのAの価格で比べる。Aが無ければ比べない
+        var aRef = c.ref.aPrice || (/^A/.test(c.cond) ? c.ref.price : 0);
+        if (!c.pickRef && c.ref.price && hint > 0 && aRef && (aRef > hint * 8 || aRef * 8 < hint)) c.ref = { why: 'ラッシュの状態Aの価格（' + yen(aRef) + '「' + String(c.ref.nm || '').replace(/^〔[^〕]*〕/, '').replace(/\{.*$/, '') + '」）がマイカの相場（' + yen(Math.round(hint)) + '）と大きく違い、別のカードの可能性があるため使いません', cands: c.ref.cands };
         if (!c.ref.price) { c.refFail = c.ref; c.err = c.ref.why + (c.ref.other ? '（ほかの状態：' + c.ref.other + '）' : '') + '。価格を手で入れてください'; c.ref = null; return; }
         c.refFail = null;
         c.plan = machida(c.cost, c.ref.price, /^[BCD]/.test(c.cond)); c.how = '町田方式' + c.plan.use.k;
