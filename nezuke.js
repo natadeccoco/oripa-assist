@@ -16,7 +16,7 @@
   try { if (window.__ndkNezukeStop) window.__ndkNezukeStop(); } catch (e) { } // 前に開いたツールの承認チェックを止める（二重に反映・印刷しないように）
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 版Q';
+  var VERSION = '2026-12-05 版R';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -162,7 +162,7 @@
     var s = String(name || '').normalize('NFKC'), cname = cardName(name);
     var lv = (cname.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = cname.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || cname;
     var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
-    var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
+    var rar = (tags.map(function (t) { return (t.match(/(?:^|\s)([★●◆☆])/) || [])[1]; }).filter(Boolean)[0]) || '', /* 2026-12-05 「（032/092 ●）」のように番号といっしょの記号も読む（コイル●に★の価格を出していた） */ promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
     var dpbp = (s.match(/DPBP#\s*(\d+)/i) || [])[1] || ''; // DPのプロモ（DPBP#530）
     var filt = function (x) {
       if (/鑑定|PSA|ARS|BGS|CGC|状態難/i.test(x.nm)) return false;
