@@ -530,14 +530,81 @@
       text: lines.map(function (q) { return '・' + q.n + ' ' + q.cond + ' ×' + q.cnt + '　' + yen(q.unit) + '（' + q.how + '）' + (q.sale ? '　販売 ' + yen(q.sale) : ''); }).join('\n'),
       comment: '買取入力ツール（試作）から。販売価格もいっしょに承認' + (S.sid === 390 ? '（通販店でのテスト）' : ''), reception: S.tx.reception_number || '', lines: lines, txId: S.tx.id };
     try {
+      $('#apst').textContent = '承認依頼の画像を作っています…';
+      var pages = await sheetImages(tot); // 買取チェックと同じ査定表の画像（必ず付ける）
+      body.image = pages[0]; body.sheets = pages.slice(1);
+      $('#apst').textContent = '承認依頼を送っています…';
       var j = await fetch(GAS, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
       if (!j.ok) throw new Error(j.error || '送信できませんでした');
+      if (j.imageErr) $('#result').innerHTML += '<div class="st ng">画像を送れませんでした（' + esc(j.imageErr) + '）。文章で送っています</div>';
       var pend = pendAll();
       pend[j.id] = { sid: S.sid, tx: S.tx.id, rec: S.tx.reception_number || '', staff: S.staff, at: Date.now(), items: S.lines.filter(function (L) { return L.sale > 0 && L.sale !== L.now; }).map(function (L) { return { pid: L.pid, sale: L.sale, now: L.now, name: L.name, cond: L.psa ? 'PSA10' : '状態' + L.cond, cost: L.unit, how: L.saleManual ? '手入力' : (L.saleHow || '') }; }) };
       pendSave(pend);
       $('#apst').outerHTML = '<div class="st wait" id="apst">承認依頼を送りました（' + esc(j.id) + '）。' + (S.sid === 390 ? '通販店のテストなので、役員の買取警告グループに届きます。' : '') + '承認されたら、販売価格を自動でマイカに入れます。承認されるまで会計しないでください。</div>';
       watchPend();
     } catch (e) { $('#apst').outerHTML = '<div class="st ng">承認依頼を送れませんでした：' + esc(e.message) + '（マイカへの書き込みは済んでいます）</div>'; }
+  }
+  /* ---------- 承認依頼の画像（買取チェックの査定表と同じ形＋販売価格） ---------- */
+  var imgCache = {};
+  function loadImg(u) {
+    if (!u) return Promise.resolve(null);
+    if (imgCache[u]) return imgCache[u];
+    imgCache[u] = fetch(GAS + '?action=img&u=' + encodeURIComponent(u)).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) return null;
+      return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = 'data:' + j.mime + ';base64,' + j.b64; });
+    }).catch(function () { return null; });
+    return imgCache[u];
+  }
+  async function sheetImages(tot) {
+    var list = S.lines.slice(), imgs = {}; // マイカに入力した順（買取チェックと同じ）
+    await Promise.all(list.map(function (L) { return loadImg(L.img).then(function (im) { if (im) imgs[L.img] = im; }); }));
+    var PER = 30, pages = [], np = Math.max(1, Math.ceil(list.length / PER));
+    for (var pg = 0; pg < np; pg++) pages.push(drawSheet(list.slice(pg * PER, pg * PER + PER), imgs, pg + 1, np, tot));
+    return pages;
+  }
+  function drawSheet(list, imgs, pg, np, tot) {
+    var COLS = Math.min(6, Math.max(3, list.length)), CW = 210, CH = 470, GAP = 12, PAD = 24, W = PAD * 2 + COLS * CW + (COLS - 1) * GAP;
+    var rows = Math.ceil(list.length / COLS), HEAD = 120, H = HEAD + PAD + rows * (CH + GAP) + 20;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var c = cv.getContext('2d');
+    var F = '"Hiragino Sans","Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
+    function fit(s, w) { if (c.measureText(s).width <= w) return s; while (s.length > 1 && c.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
+    function wrap2(s, w) { if (c.measureText(s).width <= w) return [s]; var k = s.length; while (k > 1 && c.measureText(s.slice(0, k)).width > w) k--; return [s.slice(0, k), fit(s.slice(k), w)]; }
+    c.fillStyle = '#f6f5f2'; c.fillRect(0, 0, W, H); c.fillStyle = '#1f1d1a'; c.fillRect(0, 0, W, HEAD - 8); c.textBaseline = 'top';
+    c.fillStyle = '#e8c23a'; c.font = 'bold 32px ' + F; c.fillText(fit(SHORT[S.sid] + '店　買取 ' + yen(tot) + (np > 1 ? '　（' + pg + '/' + np + '枚目）' : ''), W - PAD * 2), PAD, 16);
+    var pts = S.lines.reduce(function (s, L) { return s + L.cnt; }, 0);
+    c.fillStyle = '#fff'; c.font = 'bold 20px ' + F;
+    c.fillText(fit((S.tx.customer_name ? S.tx.customer_name + ' 様　' : '') + '受付' + (S.tx.reception_number || '') + '　' + hm(new Date().toISOString()) + '　' + S.lines.length + '行・' + pts + '点　販売価格もいっしょに承認', W - PAD * 2), PAD, 64);
+    var y0 = HEAD + PAD - 8;
+    list.forEach(function (L, i) {
+      var x = PAD + (i % COLS) * (CW + GAP), y = y0 + Math.floor(i / COLS) * (CH + GAP);
+      c.fillStyle = '#fff'; c.fillRect(x, y, CW, CH); c.strokeStyle = '#e1ddd3'; c.lineWidth = 2; c.strokeRect(x, y, CW, CH);
+      var im = imgs[L.img], ih = 200;
+      if (im) { var r = Math.min((CW - 16) / im.width, ih / im.height), dw = im.width * r, dh = im.height * r; c.drawImage(im, x + (CW - dw) / 2, y + 10 + (ih - dh) / 2, dw, dh); }
+      else { c.fillStyle = '#eee'; c.fillRect(x + 8, y + 10, CW - 16, ih); }
+      if (L.cnt > 1) { c.font = 'bold 30px ' + F; var tx = '×' + L.cnt, tw = c.measureText(tx).width + 16; c.fillStyle = '#c8102e'; c.fillRect(x + CW - tw, y, tw, 40); c.fillStyle = '#fff'; c.fillText(tx, x + CW - tw + 8, y + 4); }
+      var ty = y + 220;
+      c.font = 'bold 15px ' + F; c.fillStyle = L.psa ? '#2952a3' : '#666'; c.fillText(fit(L.psa ? 'PSA鑑定品' : '状態' + L.cond, CW - 16), x + 8, ty);
+      c.fillStyle = '#1f1d1a'; c.font = 'bold 15px ' + F; wrap2(String(L.name).replace(/《[^》]*》/g, ''), CW - 16).forEach(function (l, k) { c.fillText(l, x + 8, ty + 20 + k * 19); });
+      c.fillStyle = '#1f1d1a'; c.font = 'bold 21px ' + F; c.fillText('買取 ' + yen(L.unit), x + 8, ty + 64);
+      c.font = '15px ' + F; c.fillStyle = '#555';
+      c.fillText(fit(L.ref ? '買取表 ' + yen(L.ref) + '（' + Math.round(L.unit / L.ref * 100) + '%）' : '買取表になし', CW - 16), x + 8, ty + 93);
+      c.font = 'bold 15px ' + F; c.fillStyle = '#1f1d1a'; c.fillText('小計 ' + yen(L.unit * L.cnt), x + 8, ty + 116);
+      if (L.psa) { var sk = L.snk || {}; c.font = 'bold 15px ' + F; c.fillStyle = sk.price ? '#b4235a' : '#999';
+        c.fillText(fit(sk.price ? 'スニダン ' + yen(sk.price) + '（' + Math.round(L.unit / sk.price * 100) + '%）' : 'スニダン：見つからない', CW - 16), x + 8, ty + 140);
+        if (sk.price && sk.date) { c.font = '13px ' + F; c.fillStyle = '#888'; c.fillText(fit('直近の取引 ' + sk.date, CW - 16), x + 8, ty + 160); } }
+      else if (/^[BCD]$/.test(L.cond)) { var rf = rushFor(L), rr = rf && rf.r; c.font = 'bold 15px ' + F; c.fillStyle = rr ? '#15803d' : '#999'; // 状態B・C・D：他社の販売価格（買取チェックと同じ）
+        c.fillText(fit(rr ? '他社' + rr.use + ' ' + yen(rr.price) + '（' + Math.round(L.unit / rr.price * 100) + '%）' : L.rush ? '他社に' + L.cond + 'なし' : '他社：見つからない', CW - 16), x + 8, ty + 140);
+        var sub2 = rr ? (rf.note ? rf.note : rr.so ? '他社は在庫なし' : '他社在庫' + (rr.st || '')) : '';
+        if (sub2) { c.font = '13px ' + F; c.fillStyle = '#888'; c.fillText(fit(sub2, CW - 16), x + 8, ty + 160); } }
+      // ここから下：買取入力ツールで増えた所（内訳と販売価格）
+      c.strokeStyle = '#e1ddd3'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 8, ty + 182); c.lineTo(x + CW - 8, ty + 182); c.stroke();
+      c.font = '13px ' + F; c.fillStyle = '#555'; c.fillText(fit('内訳 ' + howOf(L), CW - 16), x + 8, ty + 190);
+      c.font = 'bold 17px ' + F; c.fillStyle = '#c2410c'; c.fillText(fit('販売 ' + (L.sale ? yen(L.sale) : '未入力'), CW - 16), x + 8, ty + 210);
+      c.font = '13px ' + F; c.fillStyle = '#555';
+      c.fillText(fit((L.now ? '今 ' + yen(L.now) + '　' : '') + (L.sale && L.unit ? '粗利 ' + Math.round((L.sale - L.unit) / L.sale * 100) + '%' : ''), CW - 16), x + 8, ty + 232);
+      var ar = L.psa ? null : L.rush && L.rush[L.cond]; if (ar && !/^[BCD]$/.test(L.cond)) { c.fillStyle = '#15803d'; c.fillText(fit('他社' + L.cond + ' ' + yen(ar.price), CW - 16), x + 8, ty + 228 - 0 + 22); }
+    });
+    return cv.toDataURL('image/jpeg', 0.7).split(',')[1];
   }
   var watchT = null;
   function watchPend() { clearInterval(watchT); checkPend(); watchT = setInterval(checkPend, 8000); }
