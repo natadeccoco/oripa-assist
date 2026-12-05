@@ -397,6 +397,7 @@
     S.lines.push(L);
     loadRefs(L);
   }
+  function fin(k, v) { return '<span style="font-size:12px;color:#555;align-self:center">自由 <input class="n c pin" data-k="' + k + '" value="' + (v === '' || v == null ? '' : v) + '" inputmode="decimal" style="width:56px;padding:2px 6px">%</span>'; }
   function eff(L) { return Math.max(0, (L.pct || 0) - (L.kizu || 0) - (L.cent || 0)); } // 状態の％ − 傷 − センタリング
   function recalc(L) { L.unit = calc(L.ref, eff(L)); L.manual = false; }
   function calc(ref, pct) { return Math.floor(ref * pct / 100 / 10) * 10; } // 10円未満は切り捨て
@@ -438,6 +439,7 @@
     S.lines.forEach(function (L, i) {
       var el = R.querySelector('.line[data-i="' + i + '"]'); if (!el) return;
       el.querySelectorAll('.pc button[data-v]').forEach(function (b) { b.onclick = function () { L.pct = Number(b.getAttribute('data-v')); recalc(L); salePlan(L); drawLines(); }; });
+      el.querySelectorAll('.pin').forEach(function (b) { b.onchange = function () { var v = Number(String(this.value).normalize('NFKC').replace(/[^\d.]/g, '')); if (!(v >= 0) || this.value === '') return; L[b.getAttribute('data-k')] = Math.min(100, v); if (L.pct == null) L.pct = L.cond === 'D' ? 5 : (PCTS[L.cond] && PCTS[L.cond][0]) || 100; recalc(L); salePlan(L); drawLines(); }; });
       el.querySelectorAll('.pc button[data-k]').forEach(function (b) { b.onclick = function () { L[b.getAttribute('data-k')] = Number(b.getAttribute('data-d')); if (L.pct != null) recalc(L); salePlan(L); drawLines(); }; });
       el.querySelector('.unit').onchange = function () { L.unit = Math.max(0, Math.round(Number(this.value.replace(/[^\d]/g, '')) || 0)); L.manual = true; L.pct = null; salePlan(L); drawLines(); };
       el.querySelector('.cnt').onchange = function () { L.cnt = Math.max(1, Math.round(Number(this.value) || 1)); drawLines(); };
@@ -447,7 +449,7 @@
     drawSum();
   }
   function lineHtml(L, i) {
-    var rf = rushFor(L), rr = rf && rf.r, pcts = L.psa ? [] : (PCTS[L.cond] || []);
+    var rf = rushFor(L), rr = rf && rf.r, pcts = L.psa ? [100] : (PCTS[L.cond] || []);
     var refTxt = L.ref ? '買取表 ' + yen(L.ref) + (L.refSrc && /旧裏/.test(L.refSrc) ? '（マイカの買取価格）' : '') + (L.unit ? '　→ 買取は ' + Math.round(L.unit / L.ref * 100) + '%' : '') : esc(L.refWhy || '買取表になし') + '（買取額を入れてください）';
     var other = L.psa
       ? (L.loading ? '<div class="ref mut">スニダンを確認中…</div>' : L.snk && (L.snk.min || L.snk.price) ? '<div class="ref snk">スニダンPSA10　最安出品 <b>' + (L.snk.min ? yen(L.snk.min) : 'なし') + '</b>／直近の取引 <b>' + (L.snk.price ? yen(L.snk.price) : 'なし') + '</b>' + (L.unit && (L.snk.price || L.snk.min) ? '（買取は' + Math.round(L.unit / (L.snk.price || L.snk.min) * 100) + '%）' : '') + (L.snk.url ? '　<a href="' + esc(L.snk.url) + '" target="_blank">スニダン</a>' : '') + '</div>' : '<div class="ref mut">スニダン：' + esc((L.snk && L.snk.why) || '見つかりません') + '</div>')
@@ -457,8 +459,8 @@
     return '<div class="line" data-i="' + i + '">' + (L.img ? '<img src="' + esc(L.img) + '" style="width:52px;height:72px;object-fit:contain;border-radius:4px;background:#f2f0ea;flex:none">' : '<span class="noimg"></span>') +
       '<div class="g"><div class="n"><span class="cb cb-' + esc(L.cond) + '">' + (L.psa ? 'PSA10' : esc(L.cond)) + '</span>' + esc(cardName(L.name)) + '</div>' +
       '<div class="m">' + esc([L.p.item_expansion, L.p.item_cardnumber, L.p.item_rarity].filter(Boolean).join('　')) + '　' + refTxt + '</div>' +
-      (pcts.length && L.ref ? '<div class="pc"><span class="lab">状態</span>' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + '</div>' +
-        [['kizu', '傷'], ['cent', 'センタリング']].map(function (k) { return '<div class="pc"><span class="lab">' + k[1] + '</span>' + DEDS.map(function (d) { return '<button data-k="' + k[0] + '" data-d="' + d + '"' + ((L[k[0]] || 0) === d ? ' class="on"' : '') + '>' + (d ? '−' + d + '%' : 'なし') + '</button>'; }).join('') + '</div>'; }).join('') +
+      (L.ref ? '<div class="pc"><span class="lab">' + (L.psa ? 'PSA10' : '状態') + '</span>' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + fin('pct', pcts.indexOf(L.pct) < 0 && L.pct != null && !L.manual ? L.pct : '') + '</div>' +
+        [['kizu', '傷'], ['cent', 'センタリング']].map(function (k) { return '<div class="pc"><span class="lab">' + k[1] + '</span>' + DEDS.map(function (d) { return '<button data-k="' + k[0] + '" data-d="' + d + '"' + ((L[k[0]] || 0) === d ? ' class="on"' : '') + '>' + (d ? '−' + d + '%' : 'なし') + '</button>'; }).join('') + fin(k[0], DEDS.indexOf(L[k[0]] || 0) < 0 ? L[k[0]] : '') + '</div>'; }).join('') +
         (L.pct != null && !L.manual ? '<div class="ref" style="color:#1d1d22">' + esc(L.cond) + ' ' + L.pct + '%' + (L.kizu ? ' − 傷' + L.kizu + '%' : '') + (L.cent ? ' − センタリング' + L.cent + '%' : '') + ' ＝ <b>' + eff(L) + '%</b>（' + yen(calc(L.ref, eff(L))) + '）' + (eff(L) <= 0 ? '　<span class="err">0%以下になりました。金額を入れてください</span>' : '') + '</div>' : '') : (L.cond === 'D' ? '<div class="ref mut">状態Dは買取表の5%以下：金額を入れてください' + (L.ref ? '（目安 ' + yen(calc(L.ref, 5)) + 'まで）' : '') + '</div>' : '')) +
       '<div class="row"><span class="lab">買取単価</span><input class="n unit" value="' + (L.unit || '') + '" inputmode="numeric"><span class="lab">枚数</span><input class="n c cnt" value="' + L.cnt + '" inputmode="numeric"><span class="lab">小計 ' + yen(L.unit * L.cnt) + '</span></div>' +
       other + (over ? '<div class="st ng" style="margin:6px 0 0">⚠ ' + esc(over) + '</div>' : '') +
