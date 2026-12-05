@@ -10,7 +10,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nyuryoku-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 試作B';
+  var VERSION = '2026-12-05 試作C';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -19,7 +19,7 @@
   var SALE_LINE = 50000;      // 販売価格がこれ以上なら役員の承認（販売値付けと同じ）
   var PSA_MIN = 0.1;          // PSA10の最低粗利（販売値付けと同じ）
   // 減額ルール（買取表の価格に対して）。雄司さん決定 12/5
-  var PCTS = { 'A': [100, 90, 80], 'A-': [90, 80, 70, 60], 'B': [50, 40, 30, 20], 'C': [20, 15, 10, 5], 'D': [] };
+  var PCTS = { 'A': [100], 'A-': [90, 80, 70, 60], 'B': [50, 40, 30, 20], 'C': [20, 15, 10, 5], 'D': [] };
   var CONDS = ['A', 'A-', 'B', 'C', 'D'];
   var DEDS = [0, 10, 20, 30]; // 傷・センタリングの減額（状態の％から足し算で引く。例：A 100% − センタリング10% ＝ 90%）。雄司さん決定 12/5
 
@@ -459,7 +459,7 @@
     return '<div class="line" data-i="' + i + '">' + (L.img ? '<img src="' + esc(L.img) + '" style="width:52px;height:72px;object-fit:contain;border-radius:4px;background:#f2f0ea;flex:none">' : '<span class="noimg"></span>') +
       '<div class="g"><div class="n"><span class="cb cb-' + esc(L.cond) + '">' + (L.psa ? 'PSA10' : esc(L.cond)) + '</span>' + esc(cardName(L.name)) + '</div>' +
       '<div class="m">' + esc([L.p.item_expansion, L.p.item_cardnumber, L.p.item_rarity].filter(Boolean).join('　')) + '　' + refTxt + '</div>' +
-      (L.ref ? '<div class="pc"><span class="lab">' + (L.psa ? 'PSA10' : '状態') + '</span>' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + fin('pct', pcts.indexOf(L.pct) < 0 && L.pct != null && !L.manual ? L.pct : '') + '</div>' +
+      (L.ref ? '<div class="pc"><span class="lab">' + (L.psa ? 'PSA10' : '状態') + '</span>' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + (L.cond === 'D' ? fin('pct', L.pct != null && !L.manual ? L.pct : '') : '') + '</div>' +
         [['kizu', '傷'], ['cent', 'センタリング']].map(function (k) { return '<div class="pc"><span class="lab">' + k[1] + '</span>' + DEDS.map(function (d) { return '<button data-k="' + k[0] + '" data-d="' + d + '"' + ((L[k[0]] || 0) === d ? ' class="on"' : '') + '>' + (d ? '−' + d + '%' : 'なし') + '</button>'; }).join('') + fin(k[0], DEDS.indexOf(L[k[0]] || 0) < 0 ? L[k[0]] : '') + '</div>'; }).join('') +
         (L.pct != null && !L.manual ? '<div class="ref" style="color:#1d1d22">' + esc(L.cond) + ' ' + L.pct + '%' + (L.kizu ? ' − 傷' + L.kizu + '%' : '') + (L.cent ? ' − センタリング' + L.cent + '%' : '') + ' ＝ <b>' + eff(L) + '%</b>（' + yen(calc(L.ref, eff(L))) + '）' + (eff(L) <= 0 ? '　<span class="err">0%以下になりました。金額を入れてください</span>' : '') + '</div>' : '') : (L.cond === 'D' ? '<div class="ref mut">状態Dは買取表の5%以下：金額を入れてください' + (L.ref ? '（目安 ' + yen(calc(L.ref, 5)) + 'まで）' : '') + '</div>' : '')) +
       '<div class="row"><span class="lab">買取単価</span><input class="n unit" value="' + (L.unit || '') + '" inputmode="numeric"><span class="lab">枚数</span><input class="n c cnt" value="' + L.cnt + '" inputmode="numeric"><span class="lab">小計 ' + yen(L.unit * L.cnt) + '</span></div>' +
