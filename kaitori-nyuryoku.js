@@ -96,7 +96,7 @@
     '<label>担当 <input id="staff" placeholder="名前" style="width:120px"></label>' +
     '<span class="sp"></span><button id="reload">更新</button><button id="fb" class="fbb">意見を送る</button><button id="close">閉じる ×</button></div>' +
     '<div class="body" id="body">' +
-    '<div class="test">🚧 試作中です。マイカに書き込めるのは通販店だけです（ほかの店では価格を見るだけ）。承認依頼（買取＋販売価格）は次の版で付けます。</div>' +
+    '<div class="test">🚧 試作中です。マイカに書き込めるのは通販店だけです（ほかの店では価格を見るだけ）。承認依頼は、通販店では役員の買取警告グループに届きます（テスト）。</div>' +
     '<div class="col">' +
     '<div class="box"><h2>① 買取受付を選ぶ <small>マイカの「未査定」の受付</small></h2><div id="recs"><div class="msg">読み込み中…</div></div></div>' +
     '<div class="box"><h2>② カードを探す</h2><input class="q" id="q" placeholder="カード名か型番（例：リザードンex、201/165）"><div id="res"><div class="msg">2文字以上入れてください</div></div></div>' +
@@ -466,7 +466,7 @@
       other + (over ? '<div class="st ng" style="margin:6px 0 0">⚠ ' + esc(over) + '</div>' : '') +
       '<div class="sale' + (ap ? ' ap' : '') + '"><span class="lab">販売価格の案</span>　<input class="n salein" value="' + (L.sale || '') + '" inputmode="numeric"> 円　' +
       '<span style="color:#666">' + esc(L.saleManual ? '手入力' : (L.saleHow || '')) + (L.now ? '／今のマイカの販売価格 ' + yen(L.now) : '') + (L.sale && L.unit ? '／粗利 ' + Math.round((L.sale - L.unit) / L.sale * 100) + '%' : '') + '</span>' +
-      (ap ? '<br><b style="color:#7a5b00">5万円以上なので役員の承認が必要です（承認依頼は次の版）</b>' : '') + '</div>' +
+      (ap ? '<br><b style="color:#7a5b00">5万円以上なので役員の承認が必要です（書き込むと承認依頼が送られます）</b>' : '') + '</div>' +
       '</div><button class="x" title="消す">×</button></div>';
   }
   function overRush(L) { // 買取額が他社の販売価格（同じ状態）以上なら注意
