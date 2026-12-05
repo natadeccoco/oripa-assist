@@ -356,7 +356,7 @@
     '</div></div></div>';
   var $ = function (s) { return R.querySelector(s); };
   /* ---------- 小さくする（承認待ちの間もマイカのほかの作業ができるように） ---------- */
-  var HOST_FULL = 'position:fixed;inset:0;z-index:2147483000', HOST_MINI = 'position:fixed;right:16px;bottom:16px;z-index:2147483000';
+  var HOST_FULL = 'position:fixed;inset:0;z-index:2147483000', HOST_MINI = 'position:fixed;right:16px;bottom:60px;z-index:2147483000';
   function pendCount() { var pend = store('ndk_nezuke_pend') || {}, n = 0; for (var id in pend) if (pend[id].sid === S.sid) n += pend[id].items.length; return n; }
   function closeAll() { S.dead = true; clearInterval(S.pollT); host.remove(); if (window.__ndkNezukeStop === stopMe) window.__ndkNezukeStop = null; }
   function stopMe() { S.dead = true; clearInterval(S.pollT); }
