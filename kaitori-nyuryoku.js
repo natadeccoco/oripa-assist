@@ -10,7 +10,7 @@
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
   var old = document.getElementById('ndk-nyuryoku-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 試作A';
+  var VERSION = '2026-12-05 試作B';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -21,6 +21,7 @@
   // 減額ルール（買取表の価格に対して）。雄司さん決定 12/5
   var PCTS = { 'A': [100, 90, 80], 'A-': [90, 80, 70, 60], 'B': [50, 40, 30, 20], 'C': [20, 15, 10, 5], 'D': [] };
   var CONDS = ['A', 'A-', 'B', 'C', 'D'];
+  var DEDS = [0, 10, 20, 30]; // 傷・センタリングの減額（状態の％から足し算で引く。例：A 100% − センタリング10% ＝ 90%）。雄司さん決定 12/5
 
   var S = { sid: null, stores: [], prices: null, idx: null, config: null, recs: [], tx: null, lines: [], staff: '', res: [], searchT: null, busy: false };
   try { S.staff = localStorage.getItem('ndk_kaitori_staff') || localStorage.getItem('ndk_hanbai_staff') || ''; } catch (e) { }
@@ -75,6 +76,7 @@
     '.line .n{font-weight:800;font-size:13.5px}.line .m{color:#777;font-size:12px}' +
     '.cb{display:inline-block;font-size:12px;font-weight:900;padding:0 8px;border-radius:6px;border:2px solid;margin-right:6px}' +
     '.cb-A{background:#dcfce7;color:#166534;border-color:#16a34a}.cb-A-{background:#e0f2fe;color:#075985;border-color:#0284c7}.cb-B{background:#fef9c3;color:#854d0e;border-color:#eab308}.cb-C{background:#ffedd5;color:#9a3412;border-color:#f97316}.cb-D{background:#fee2e2;color:#991b1b;border-color:#dc2626}.cb-PSA{background:#e0e7ff;color:#1e3a8a;border-color:#2952a3}' +
+    '.pc .lab{font-weight:800;font-size:12px;color:#555;width:84px;align-self:center}' +
     '.pc{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}.pc button{all:unset;cursor:pointer;font-size:12.5px;font-weight:800;border:1.5px solid #d6d2c8;border-radius:7px;padding:2px 10px;background:#fff;color:#555}.pc button.on{border-color:#c8102e;background:#fff7f8;color:#c8102e}' +
     '.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}.row .lab{font-weight:800;font-size:12.5px;color:#555}' +
     '.ref{font-size:12.5px;margin-top:4px}.ref.rush{color:#15803d}.ref.snk{color:#b4235a}.ref.mut{color:#888}.ref b{font-weight:800}' +
@@ -387,7 +389,7 @@
   function addLine(p, o) {
     var psa = isPsa10(p), cond = psa ? 'PSA' : (condOf(p) || 'A'), tp = tablePrice(p, psa);
     var L = { p: p, pid: p.id, name: p.displayNameWithMeta || p.display_name, img: p.image_url, cond: cond, psa: psa, ref: tp.y || 0, refSrc: tp.src || '', refWhy: tp.why || '',
-      pct: null, unit: 0, cnt: o.cnt || 1, manual: false, sale: 0, saleManual: false, now: Number(p.actual_sell_price != null ? p.actual_sell_price : (p.specific_sell_price || p.sell_price)) || 0 };
+      pct: null, kizu: 0, cent: 0, unit: 0, cnt: o.cnt || 1, manual: false, sale: 0, saleManual: false, now: Number(p.actual_sell_price != null ? p.actual_sell_price : (p.specific_sell_price || p.sell_price)) || 0 };
     if (o.keep) { L.unit = o.unit; L.manual = true; }
     else if (psa) { L.pct = 100; L.unit = L.ref; }
     else if (PCTS[cond].length && L.ref) { L.pct = PCTS[cond][0]; L.unit = calc(L.ref, L.pct); }
@@ -395,6 +397,8 @@
     S.lines.push(L);
     loadRefs(L);
   }
+  function eff(L) { return Math.max(0, (L.pct || 0) - (L.kizu || 0) - (L.cent || 0)); } // 状態の％ − 傷 − センタリング
+  function recalc(L) { L.unit = calc(L.ref, eff(L)); L.manual = false; }
   function calc(ref, pct) { return Math.floor(ref * pct / 100 / 10) * 10; } // 10円未満は切り捨て
   async function loadRefs(L) {
     L.loading = true;
@@ -433,7 +437,8 @@
     $('#lines').innerHTML = S.lines.length ? S.lines.map(lineHtml).join('') : '<div class="msg">左でカードを探して、状態のボタンを押すと追加されます</div>';
     S.lines.forEach(function (L, i) {
       var el = R.querySelector('.line[data-i="' + i + '"]'); if (!el) return;
-      el.querySelectorAll('.pc button').forEach(function (b) { b.onclick = function () { L.pct = Number(b.getAttribute('data-v')); L.unit = calc(L.ref, L.pct); L.manual = false; salePlan(L); drawLines(); }; });
+      el.querySelectorAll('.pc button[data-v]').forEach(function (b) { b.onclick = function () { L.pct = Number(b.getAttribute('data-v')); recalc(L); salePlan(L); drawLines(); }; });
+      el.querySelectorAll('.pc button[data-k]').forEach(function (b) { b.onclick = function () { L[b.getAttribute('data-k')] = Number(b.getAttribute('data-d')); if (L.pct != null) recalc(L); salePlan(L); drawLines(); }; });
       el.querySelector('.unit').onchange = function () { L.unit = Math.max(0, Math.round(Number(this.value.replace(/[^\d]/g, '')) || 0)); L.manual = true; L.pct = null; salePlan(L); drawLines(); };
       el.querySelector('.cnt').onchange = function () { L.cnt = Math.max(1, Math.round(Number(this.value) || 1)); drawLines(); };
       el.querySelector('.salein').onchange = function () { var v = Math.round(Number(this.value.replace(/[^\d]/g, '')) || 0); L.sale = v; L.saleManual = !!v; if (!v) salePlan(L); drawLines(); };
@@ -452,7 +457,9 @@
     return '<div class="line" data-i="' + i + '">' + (L.img ? '<img src="' + esc(L.img) + '" style="width:52px;height:72px;object-fit:contain;border-radius:4px;background:#f2f0ea;flex:none">' : '<span class="noimg"></span>') +
       '<div class="g"><div class="n"><span class="cb cb-' + esc(L.cond) + '">' + (L.psa ? 'PSA10' : esc(L.cond)) + '</span>' + esc(cardName(L.name)) + '</div>' +
       '<div class="m">' + esc([L.p.item_expansion, L.p.item_cardnumber, L.p.item_rarity].filter(Boolean).join('　')) + '　' + refTxt + '</div>' +
-      (pcts.length && L.ref ? '<div class="pc">' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + '</div>' : (L.cond === 'D' ? '<div class="ref mut">状態Dは買取表の5%以下：金額を入れてください' + (L.ref ? '（目安 ' + yen(calc(L.ref, 5)) + 'まで）' : '') + '</div>' : '')) +
+      (pcts.length && L.ref ? '<div class="pc"><span class="lab">状態</span>' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + '</div>' +
+        [['kizu', '傷'], ['cent', 'センタリング']].map(function (k) { return '<div class="pc"><span class="lab">' + k[1] + '</span>' + DEDS.map(function (d) { return '<button data-k="' + k[0] + '" data-d="' + d + '"' + ((L[k[0]] || 0) === d ? ' class="on"' : '') + '>' + (d ? '−' + d + '%' : 'なし') + '</button>'; }).join('') + '</div>'; }).join('') +
+        (L.pct != null && !L.manual ? '<div class="ref" style="color:#1d1d22">' + esc(L.cond) + ' ' + L.pct + '%' + (L.kizu ? ' − 傷' + L.kizu + '%' : '') + (L.cent ? ' − センタリング' + L.cent + '%' : '') + ' ＝ <b>' + eff(L) + '%</b>（' + yen(calc(L.ref, eff(L))) + '）' + (eff(L) <= 0 ? '　<span class="err">0%以下になりました。金額を入れてください</span>' : '') + '</div>' : '') : (L.cond === 'D' ? '<div class="ref mut">状態Dは買取表の5%以下：金額を入れてください' + (L.ref ? '（目安 ' + yen(calc(L.ref, 5)) + 'まで）' : '') + '</div>' : '')) +
       '<div class="row"><span class="lab">買取単価</span><input class="n unit" value="' + (L.unit || '') + '" inputmode="numeric"><span class="lab">枚数</span><input class="n c cnt" value="' + L.cnt + '" inputmode="numeric"><span class="lab">小計 ' + yen(L.unit * L.cnt) + '</span></div>' +
       other + (over ? '<div class="st ng" style="margin:6px 0 0">⚠ ' + esc(over) + '</div>' : '') +
       '<div class="sale' + (ap ? ' ap' : '') + '"><span class="lab">販売価格の案</span>　<input class="n salein" value="' + (L.sale || '') + '" inputmode="numeric"> 円　' +
@@ -493,7 +500,7 @@
       await api('/api/store/' + S.sid + '/transaction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       var j = await api('/api/store/' + S.sid + '/transaction?id=' + S.tx.id), t = ((j && j.transactions) || [])[0] || {};
       if (t.status !== 'draft' || Number(t.total_price) !== tot) throw new Error('書き込んだあとの合計が合いません（マイカ ' + yen(t.total_price) + '・状態 ' + t.status + '）。マイカの受付を確認してください');
-      try { localStorage.setItem('ndk_nyuryoku_sale_' + S.tx.id, JSON.stringify(S.lines.map(function (L) { return { pid: L.pid, sale: L.sale, how: L.saleManual ? '手入力' : L.saleHow }; }))); } catch (e) { }
+      try { localStorage.setItem('ndk_nyuryoku_sale_' + S.tx.id, JSON.stringify(S.lines.map(function (L) { return { pid: L.pid, sale: L.sale, how: L.saleManual ? '手入力' : L.saleHow, cond: L.cond, pct: L.pct, kizu: L.kizu, cent: L.cent, manual: L.manual }; }))); } catch (e) { }
       $('#result').innerHTML = '<div class="st ok">受付' + esc(S.tx.reception_number || '') + 'に書き込みました（査定完了・' + yen(tot) + '）。会計はマイカの「買取会計」で行ってください。</div>';
       await loadRecs(); S.tx = S.recs.find(function (x) { return x.id === t.id; }) || S.tx; drawRecs();
     } catch (e) { $('#result').innerHTML = '<div class="st ng">書き込めませんでした：' + esc(e.message) + '</div>'; }
