@@ -448,17 +448,22 @@
       ? (L.loading ? '<div class="ref mut">スニダンを確認中…</div>' : L.snk && (L.snk.min || L.snk.price) ? '<div class="ref snk">スニダンPSA10　最安出品 <b>' + (L.snk.min ? yen(L.snk.min) : 'なし') + '</b>／直近の取引 <b>' + (L.snk.price ? yen(L.snk.price) : 'なし') + '</b>' + (L.unit && (L.snk.price || L.snk.min) ? '（買取は' + Math.round(L.unit / (L.snk.price || L.snk.min) * 100) + '%）' : '') + (L.snk.url ? '　<a href="' + esc(L.snk.url) + '" target="_blank">スニダン</a>' : '') + '</div>' : '<div class="ref mut">スニダン：' + esc((L.snk && L.snk.why) || '見つかりません') + '</div>')
       : (L.loading ? '<div class="ref mut">他社の価格を確認中…</div>' : rr ? '<div class="ref rush">他社販売 ' + esc(rr.use) + ' <b>' + yen(rr.price) + '</b>' + (rr.so ? '（在庫なし）' : '') + (L.unit ? '　買取は' + Math.round(L.unit / rr.price * 100) + '%' : '') + (rf.note ? '　<span style="color:#b45309">' + esc(rf.note) + '</span>' : '') + '　<a href="' + esc(rr.url) + '" target="_blank">他社</a>' +
         '<br><span style="color:#888">ほかの状態：' + CONDS.filter(function (c) { return c !== L.cond && L.rush[c]; }).map(function (c) { return c + ' ' + yen(L.rush[c].price); }).join('／') + '</span></div>' : '<div class="ref mut">他社：' + esc(L.rushWhy || '状態' + L.cond + 'がありません') + (L.rush ? '（ほかの状態：' + Object.keys(L.rush).map(function (c) { return c + ' ' + yen(L.rush[c].price); }).join('／') + '）' : '') + '</div>');
-    var ap = L.sale >= SALE_LINE || L.now >= SALE_LINE;
+    var ap = L.sale >= SALE_LINE || L.now >= SALE_LINE, over = overRush(L);
     return '<div class="line" data-i="' + i + '">' + (L.img ? '<img src="' + esc(L.img) + '" style="width:52px;height:72px;object-fit:contain;border-radius:4px;background:#f2f0ea;flex:none">' : '<span class="noimg"></span>') +
       '<div class="g"><div class="n"><span class="cb cb-' + esc(L.cond) + '">' + (L.psa ? 'PSA10' : esc(L.cond)) + '</span>' + esc(cardName(L.name)) + '</div>' +
       '<div class="m">' + esc([L.p.item_expansion, L.p.item_cardnumber, L.p.item_rarity].filter(Boolean).join('　')) + '　' + refTxt + '</div>' +
       (pcts.length && L.ref ? '<div class="pc">' + pcts.map(function (v) { return '<button data-v="' + v + '"' + (L.pct === v && !L.manual ? ' class="on"' : '') + '>' + v + '%</button>'; }).join('') + '</div>' : (L.cond === 'D' ? '<div class="ref mut">状態Dは買取表の5%以下：金額を入れてください' + (L.ref ? '（目安 ' + yen(calc(L.ref, 5)) + 'まで）' : '') + '</div>' : '')) +
       '<div class="row"><span class="lab">買取単価</span><input class="n unit" value="' + (L.unit || '') + '" inputmode="numeric"><span class="lab">枚数</span><input class="n c cnt" value="' + L.cnt + '" inputmode="numeric"><span class="lab">小計 ' + yen(L.unit * L.cnt) + '</span></div>' +
-      other +
+      other + (over ? '<div class="st ng" style="margin:6px 0 0">⚠ ' + esc(over) + '</div>' : '') +
       '<div class="sale' + (ap ? ' ap' : '') + '"><span class="lab">販売価格の案</span>　<input class="n salein" value="' + (L.sale || '') + '" inputmode="numeric"> 円　' +
       '<span style="color:#666">' + esc(L.saleManual ? '手入力' : (L.saleHow || '')) + (L.now ? '／今のマイカの販売価格 ' + yen(L.now) : '') + (L.sale && L.unit ? '／粗利 ' + Math.round((L.sale - L.unit) / L.sale * 100) + '%' : '') + '</span>' +
       (ap ? '<br><b style="color:#7a5b00">5万円以上なので役員の承認が必要です（承認依頼は次の版）</b>' : '') + '</div>' +
       '</div><button class="x" title="消す">×</button></div>';
+  }
+  function overRush(L) { // 買取額が他社の販売価格（同じ状態）以上なら注意
+    if (!L.unit) return '';
+    if (L.psa) { var k = L.snk || {}, ref = Number(k.price) || Number(k.min) || 0; return ref && L.unit >= ref ? 'スニダンの価格（' + yen(ref) + '）以上で買っています。金額を確認してください' : ''; }
+    var rr = L.rush && L.rush[L.cond]; return rr && L.unit >= rr.price ? '他社の販売価格（' + L.cond + ' ' + yen(rr.price) + '）以上で買っています。金額を確認してください' : '';
   }
   function drawSum() {
     var tot = S.lines.reduce(function (s, L) { return s + L.unit * L.cnt; }, 0), pts = S.lines.reduce(function (s, L) { return s + L.cnt; }, 0);
@@ -467,6 +472,7 @@
     $('#sum').innerHTML = S.lines.length ? '<div class="sum"><span>' + S.lines.length + '行・' + pts + '点</span><span class="big">' + yen(tot) + '</span>' +
       '<span class="' + (need ? 'err' : '') + '">' + esc(al.why) + ' ' + yen(al.line) + (need ? '：本部の承認が必要' : '：承認なし') + '</span>' + (saleAp ? '<span class="err">販売価格5万円以上 ' + saleAp + '件</span>' : '') + '</div>' +
       (zero ? '<div class="st ng">買取単価が0円の行が' + zero + '行あります</div>' : '') +
+      (S.lines.filter(overRush).length ? '<div class="st ng">他社の販売価格以上で買っている行が' + S.lines.filter(overRush).length + '行あります</div>' : '') +
       '<div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"><button class="b r" id="write"' + (can && !zero && !S.busy ? '' : ' disabled') + '>マイカに書き込む（査定完了）</button>' +
       (can ? '' : '<span class="err" style="align-self:center">試作のため、この店ではマイカに書き込めません</span>') + '</div>' : '';
     if ($('#write')) $('#write').onclick = writeMyca;
