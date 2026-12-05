@@ -1,0 +1,69 @@
+<title>買取入力 試作</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: 1カラムの手順書。番号は実際の手順順なので意味のある番号 */
+:root{
+  --ink:#1d1d22; --bg:#f6f5f2; --card:#ffffff; --line:#e5e2da; --muted:#6b6862;
+  --red:#c8102e; --red-shadow:#8e0b20; --gold:#e8c23a; --note-bg:#fdf6dc; --note-fg:#7a5b00;
+  --kbd-bg:#eeece6; --ok:#15803d; --ok-bg:#e3f4e6;
+  --font:"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --ink:#f1efe9; --bg:#17171a; --card:#212126; --line:#34343b; --muted:#a6a39b;
+  --red:#e0344f; --red-shadow:#7d1023; --gold:#e8c23a; --note-bg:#33290c; --note-fg:#f0d97a;
+  --kbd-bg:#2c2c32; --ok:#5fd08a; --ok-bg:#163522; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --ink:#f1efe9; --bg:#17171a; --card:#212126; --line:#34343b; --muted:#a6a39b;
+  --red:#e0344f; --red-shadow:#7d1023; --gold:#e8c23a; --note-bg:#33290c; --note-fg:#f0d97a;
+  --kbd-bg:#2c2c32; --ok:#5fd08a; --ok-bg:#163522; color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.75}
+.w{max-width:760px;margin:0 auto;padding-block:28px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:26px;margin:0 0 4px;text-wrap:balance} h1 b{color:var(--red)}
+.sub{color:var(--muted);margin:0 0 20px}
+.steps{display:flex;flex-direction:column;gap:12px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;gap:16px}
+.step>div{min-width:0}
+.n{flex:none;width:34px;height:34px;border-radius:9px;background:var(--ink);color:var(--gold);font-weight:900;display:flex;align-items:center;justify-content:center;font-size:18px}
+.step h2{font-size:17px;margin:2px 0 6px;text-wrap:balance} .step p{margin:4px 0}
+kbd{background:var(--kbd-bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:13px}
+.bm{display:inline-block;margin:10px 0 4px;background:var(--red);color:#fff;text-decoration:none;font-weight:800;font-size:18px;padding:12px 22px;border-radius:12px;box-shadow:0 4px 0 var(--red-shadow);cursor:grab}
+.bm:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.warn{color:var(--red);font-weight:700}
+ul{margin:6px 0;padding-left:20px} li{margin:3px 0}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;font-size:13px;font-weight:700}
+.flow span{background:var(--ok-bg);color:var(--ok);padding:3px 10px;border-radius:999px}
+.flow i{font-style:normal;color:var(--muted)}
+.note{font-size:13px;color:var(--note-fg);background:var(--note-bg);border-radius:10px;padding:10px 14px;margin-top:18px}
+</style>
+<div class="w">
+<h1><b>買取入力</b>（試作）</h1>
+<p class="sub">マイカの代わりにこのツールで買取のカードを入力して、マイカの買取受付に書き込むツールです。自社の買取表・他社の販売価格・スニダンを見ながら入力でき、販売価格の案も同時に出ます。<b>試作のため、マイカに書き込めるのは通販店だけです。</b></p>
+<div class="steps">
+<div class="step"><div class="n">1</div><div><h2>ブックマークバーを表示する</h2><p>Chromeで <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> を押すと、画面の上にブックマークバーが出ます。</p></div></div>
+<div class="step"><div class="n">2</div><div><h2>下の赤いボタンをブックマークバーへドラッグする</h2>
+<a class="bm" href="javascript:(function(){var r='natadeccoco/oripa-assist';function go(v){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/'+r+'@'+v+'/kaitori-nyuryoku.min.js';s.onerror=function(){alert('買取入力を読み込めませんでした。ネット接続を確認してください')};document.body.appendChild(s)}if(location.hostname!=='pos.mycalinks.com'){alert('マイカ（pos.mycalinks.com）を開いてから押してください');return}fetch('https://api.github.com/repos/'+r+'/commits/main').then(function(x){return x.json()}).then(function(j){go(j.sha||'main')}).catch(function(){go('main')})})();" id="bm">買取入力（試作）</a>
+<p id="hint" class="warn" hidden>クリックではなく、ブックマークバーへドラッグ（引っぱって離す）してください</p>
+<p>バーに「買取入力（試作）」が出れば設置完了です。押すたびに最新版を読み込みます。</p></div></div>
+<div class="step"><div class="n">3</div><div><h2>試し方（通販店）</h2>
+<div class="flow"><span>受付を選ぶ</span><i>→</i><span>カードを探す</span><i>→</i><span>状態と％を選ぶ</span><i>→</i><span>マイカに書き込む</span></div>
+<ul>
+<li>マイカを開いて「買取入力（試作）」を押し、上の「店舗」を<b>通販</b>にします</li>
+<li>①の「＋ テスト用の受付を作る」でテスト用の受付ができます（会計はしないので、お金も在庫も動きません）</li>
+<li>②でカード名か型番（例：<b>201/165</b>、<b>リザードンex 201</b>）を入れ、出てきたカードの<b>A・A-・B・C・D・PSA10</b>のボタンを押すと③に追加されます</li>
+<li>③では状態ごとに<b>減額％のボタン</b>が出ます（A 100〜80%／A- 90〜60%／B 50〜20%／C 20〜5%、Dは金額を入力）。買取単価は直接書きかえてもOKです</li>
+<li>カードごとに<b>他社の同じ状態の販売価格</b>（PSA10はスニダン）と、<b>販売価格の案</b>（販売値付けと同じ町田式）が出ます。他社の販売価格以上で買うと赤い注意が出ます</li>
+<li>「マイカに書き込む（査定完了）」を押すと、マイカの受付に明細が入って「査定完了」になります（マイカの「査定確定」と同じ）。会計はマイカの「買取会計」で行います</li>
+<li>マイカで入れてある受付を選ぶと、その明細も読み込んで続きから入力できます</li>
+</ul></div></div>
+<div class="step"><div class="n">4</div><div><h2>まだできないこと（次の版）</h2>
+<ul>
+<li>承認依頼（買取額と販売価格をまとめて役員に送り、承認されたら販売価格をマイカに自動で入れる）</li>
+<li>通販店以外での書き込み</li>
+<li>マイカにまだ無いPSA10の商品を作ること（PSA10はマイカに商品があるカードだけ選べます）</li>
+</ul></div></div>
+</div>
+<p class="note">気づいたことは、ツール右上の「意見を送る」から送ってください。</p>
+</div>
+<script>
+document.getElementById('bm').addEventListener('click',function(e){e.preventDefault();document.getElementById('hint').hidden=false;});
+</script>
