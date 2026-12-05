@@ -13,9 +13,10 @@
 (function () {
   'use strict';
   if (location.hostname !== 'pos.mycalinks.com') { alert('マイカ（pos.mycalinks.com）を開いてから押してください'); return; }
+  try { if (window.__ndkNezukeStop) window.__ndkNezukeStop(); } catch (e) { } // 前に開いたツールの承認チェックを止める（二重に反映・印刷しないように）
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 版M';
+  var VERSION = '2026-12-05 版N';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -337,7 +338,9 @@
     '.tag{font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:999px}.tag.wait{background:#fff4c2;color:#7a5b00}.tag.ok{background:#e3f4e6;color:#15803d}.tag.ng{background:#fff0f2;color:#c8102e}' +
     '.rule{font-size:12px;color:#555;line-height:1.7}' +
     'a{color:#2563eb}' +
+    '.chip{display:block;max-width:330px;text-align:left;border:0;border-radius:12px;padding:10px 14px;background:#fff7d1;border:2px solid #e0b400;box-shadow:0 6px 20px rgba(0,0,0,.25);font:700 14px "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;color:#1d1d22;cursor:pointer}.chip small{display:block;font-weight:400;font-size:12px;margin-top:3px;color:#555}.chip.ok{background:#e7f8ec;border-color:#2e9e56}' +
     '</style>' +
+    '<button id="chip" style="display:none"></button>' +
     '<div class="bg"><div class="win">' +
     '<div class="hd"><h1><b>販売値付け</b></h1><span class="v">' + VERSION + '</span>' +
     '<label>店舗 <select id="store"></select></label>' +
@@ -352,12 +355,23 @@
     '<div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button class="b r" id="go" disabled>マイカに反映・承認を依頼</button><button class="b g" id="clear">全部やめる</button><label style="display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" id="label"> 反映したらラベルを印刷する</label></div><div id="result"></div></div></div>' +
     '</div></div></div>';
   var $ = function (s) { return R.querySelector(s); };
-  $('#close').onclick = function () { // 承認待ちが残っているときは、閉じると承認後に反映されないことを知らせる（2回押したら閉じる）
-    var pend = store('ndk_nezuke_pend') || {}, n = 0;
-    for (var id in pend) if (pend[id].sid === S.sid) n += pend[id].items.length;
-    if (n && !S.closeOk) { S.closeOk = true; $('#result').innerHTML = '<div class="st ng" style="font-size:15px">⚠️ 承認待ち・反映待ちのカードが ' + n + '枚あります。<br>ツールを閉じると、承認されてもマイカに反映されず、ラベルも出ません（次にツールを開いたときに反映します）。<br><b>手でマイカの価格を変えずに、このままツールを開いておいてください。</b><br>それでも閉じるときは、もう一度「×」を押してください。</div>'; $('#result').scrollIntoView({ block: 'center' }); setTimeout(function () { S.closeOk = false; }, 15000); return; }
-    clearInterval(S.pollT); host.remove();
-  };
+  /* ---------- 小さくする（承認待ちの間もマイカのほかの作業ができるように） ---------- */
+  var HOST_FULL = 'position:fixed;inset:0;z-index:2147483000', HOST_MINI = 'position:fixed;right:16px;bottom:16px;z-index:2147483000';
+  function pendCount() { var pend = store('ndk_nezuke_pend') || {}, n = 0; for (var id in pend) if (pend[id].sid === S.sid) n += pend[id].items.length; return n; }
+  function closeAll() { S.dead = true; clearInterval(S.pollT); host.remove(); if (window.__ndkNezukeStop === stopMe) window.__ndkNezukeStop = null; }
+  function stopMe() { S.dead = true; clearInterval(S.pollT); }
+  window.__ndkNezukeStop = stopMe;
+  function minimize() { S.mini = true; host.setAttribute('style', HOST_MINI); R.querySelector('.bg').style.display = 'none'; $('#chip').style.display = 'block'; updateChip(); }
+  function restore() { S.mini = false; host.setAttribute('style', HOST_FULL); R.querySelector('.bg').style.display = ''; $('#chip').style.display = 'none'; }
+  function updateChip() {
+    if (!S.mini) return;
+    var n = pendCount(), c = $('#chip');
+    if (n) { c.className = 'chip'; c.innerHTML = '⏳ 販売値付け：承認待ち ' + n + '枚<small>承認されたら自動でマイカに反映・ラベル印刷します（このページを開いたままにしてください）。押すと開きます</small>'; return; }
+    c.className = 'chip ok'; c.innerHTML = '✅ 販売値付け：承認されたカードを反映しました<small>押すと開きます（しばらくすると消えます）</small>';
+    clearTimeout(S.chipT); S.chipT = setTimeout(function () { if (S.mini && !pendCount()) closeAll(); }, 60000);
+  }
+  $('#chip').onclick = restore;
+  $('#close').onclick = function () { if (pendCount()) minimize(); else closeAll(); }; // 承認待ちがあるときは閉じずに右下へ小さくする
   $('#staff').value = S.staff;
   $('#staff').onchange = function () { S.staff = this.value.trim(); try { localStorage.setItem('ndk_hanbai_staff', S.staff); } catch (e) { } };
   $('#reload').onclick = function () { S.tab === 'buy' ? loadTxs() : S.tab === 'stock' ? loadStocks() : search(($('#q') || {}).value || ''); loadList(); };
@@ -742,7 +756,7 @@
         pend[j.id] = { sid: S.sid, at: Date.now(), items: ap.map(function (c) { return { log: logLine(c, '承認後に反映', ''), pid: c.id, price: c.price, name: c.name, qty: $('#label').checked && !c.nolabel && c.stock > 0 ? c.qty : 0, stock: c.stock }; }) };
         store('ndk_nezuke_pend', pend);
         ap.forEach(function (c) { c.state = 'wait'; c.req = j.id; drawLine(c); });
-        msgs.push('<div class="st wait">LINE WORKSの店舗グループに ' + ap.length + '件の承認を依頼しました（' + esc(j.id) + '）。承認されたら自動でマイカに反映し、ラベルも印刷します。<br><b>承認されるまで、このツールを閉じず、マイカの価格も手で変えないでください。</b>（閉じた場合は、次に開いたときに反映します）</div>');
+        msgs.push('<div class="st wait">LINE WORKSの店舗グループに ' + ap.length + '件の承認を依頼しました（' + esc(j.id) + '）。承認されたら自動でマイカに反映し、ラベルも印刷します。<br><b>「閉じる ×」を押すと右下に小さく残り、マイカのほかの作業をしながら承認を待てます。</b>マイカの価格は手で変えないでください。<br>※ページを再読み込みしたり、タブを閉じたりすると止まります（次にツールを開いたときに反映します）。</div>');
       } catch (e) { msgs.push('<div class="st ng">承認の依頼を送れませんでした：' + esc(e.message) + '</div>'); }
     }
     var logs = [];
@@ -757,6 +771,7 @@
   /* ---------- 承認の依頼（承認されたら自動で反映） ---------- */
   async function loadList() {
     clearInterval(S.pollT);
+    if (S.dead) return;
     try {
       var j = await gas({ action: 'hlist', store: SHORT[S.sid] });
       S.list = j.list || [];
@@ -764,7 +779,8 @@
       drawList();
       var pend = store('ndk_nezuke_pend') || {};
       if (S.list.some(function (x) { return x.status === '承認待ち'; }) || Object.keys(pend).length) S.pollT = setInterval(loadList, 15000);
-    } catch (e) { $('#list').innerHTML = '<div class="msg err">読み込めませんでした：' + esc(e.message) + '</div>'; }
+      updateChip();
+    } catch (e) { $('#list').innerHTML = '<div class="msg err">読み込めませんでした：' + esc(e.message) + '</div>'; if (pendCount()) S.pollT = setInterval(loadList, 30000); } // 通信が一時的に失敗しても承認チェックを止めない
   }
   async function applyApproved() {
     var pend = store('ndk_nezuke_pend') || {}, changed = false;
