@@ -16,7 +16,7 @@
   try { if (window.__ndkNezukeStop) window.__ndkNezukeStop(); } catch (e) { } // 前に開いたツールの承認チェックを止める（二重に反映・印刷しないように）
   var old = document.getElementById('ndk-nezuke-host'); if (old) old.remove();
 
-  var VERSION = '2026-12-05 版O';
+  var VERSION = '2026-12-05 版P';
   var GAS = 'https://script.google.com/macros/s/AKfycbwXHuu-X3L0qzJhvaszEIm-1xdeNIqJACQ0uM7mz5Q0hvwfdF9IuQiTKr3qmscNVmnhcQ/exec';
   var FB_URL = 'https://script.google.com/macros/s/AKfycbwl-ZCZ1LyefvSzEGkBEpTFTuFyvW0p-AYye6jBWaLP9t7-bC9_Owfeh4jKScNkFys6Fw/exec';
   var RUSH = 'https://natadecoco-rush.natadecoco-05d.workers.dev/?key=3cea41f2ef3ea5d87917a267&q=';
@@ -97,7 +97,7 @@
 
   /* ---------- カードラッシュ（中継から一覧を読む） ---------- */
   var rushCache = {}, rushBusy = 0, rushWait = [];
-  function rushSlot() { if (rushBusy < 4) { rushBusy++; return Promise.resolve(); } return new Promise(function (r) { rushWait.push(r); }); }
+  function rushSlot() { if (rushBusy < 2) { rushBusy++; return Promise.resolve(); } return new Promise(function (r) { rushWait.push(r); }); }
   function rushFree() { var n = rushWait.shift(); if (n) n(); else rushBusy--; }
   // 2026-12-01 ラッシュの商品名は「&amp;」のような書き方のまま届く。そのままだと「ピカチュウ&ゼクロムGX」などの&入りの名前が一致せず、
   // 全部の状態で「ラッシュにありません」になっていた（横浜・寺田さんの意見）。読む前に元の文字に戻す
@@ -105,11 +105,11 @@
   async function rushList(q) {
     if (rushCache[q]) return rushCache[q];
     var p = (async function () {
-      // 2026-12-05 カードの多い買取（40種類以上）で一度に読みに行くと中継が混んで「読めませんでした」になることがあった → 同時に4件まで・3回まで取り直す
-      for (var a = 0; a < 3; a++) {
+      // 2026-12-05 カードの多い買取（40種類以上）で一度に読みに行くと中継が混んで「読めませんでした」になることがあった → 同時に2件まで・4回まで取り直す
+      for (var a = 0; a < 4; a++) {
         await rushSlot();
         try { var j = await fetch(RUSH + encodeURIComponent(q)).then(function (r) { return r.json(); }); if (j && j.ok) return (j.items || []).map(function (x) { x.nm = unent(x.nm); x.set = unent(x.set); return x; }); } catch (e) { } finally { rushFree(); }
-        await new Promise(function (r) { setTimeout(r, 1200 * (a + 1)); });
+        await new Promise(function (r) { setTimeout(r, 1500 * (a + 1)); });
       }
       throw new Error('カードラッシュを読めませんでした');
     })();
@@ -172,6 +172,9 @@
       if (/未開封|セット|プレイマット/.test(body)) return false;
       var k = N(nm), b = N(base0), rest = k.slice(b.length);
       if (k.indexOf(b) !== 0 || (rest && !/^(LV|\()/.test(rest))) return false; // 「ミュウ」で「ミュウツー」を拾わない
+      // 2026-12-05 「ニョロモ(ベストフォトコンテスト)」498万円のような特別なカードを拾わない：（ ）の中身がマイカの名前に無いものは外す（マークあり・なし、初版は別）
+      var par = (nm.match(/\(([^)]*)\)/g) || []).map(function (t) { return t.slice(1, -1); }).filter(function (t) { return !/マーク|初版|^LV/.test(t); });
+      if (par.some(function (t) { return N(s).indexOf(N(t)) < 0 && (!promo || /コンテスト|トロフィー|優勝|入賞|準優勝|大会|プライズ/.test(t)); })) return false; // PROMOはキャンペーン名が（ ）に入るので、コンテスト景品などだけ外す
       if (lv && (k.match(/LV\.?(\d+)/) || [])[1] !== lv) return false;
       if (rar && (body.match(/【([^】]*)】/) || [])[1] !== rar) return false; // ★●◆☆はレア記号が同じものだけ
       if (gloss && /光沢/.test(nm) && nm.indexOf(gloss) < 0) return false;
@@ -252,7 +255,10 @@
       if (!c.cost) { c.err = '原価がわからないので、価格を手で入れてください'; return; }
       if (c.kind === 'シングル') {
         if (!c.cond) { c.err = 'マイカの状態がわからないので、価格を手で入れてください'; return; }
-        c.ref = c.pickRef || await rushSingle(c.name, c.cond, null, c.market || (c.buyTable ? c.buyTable / 0.7 : 0));
+        var hint = c.market || (c.buyTable ? c.buyTable / 0.7 : 0);
+        c.ref = c.pickRef || await rushSingle(c.name, c.cond, null, hint);
+        // 2026-12-05 ラッシュの価格がマイカの相場と8倍以上ちがうときは、別のカード（コンテスト景品など）を拾った可能性があるので使わない
+        if (!c.pickRef && c.ref.price && hint > 0 && (c.ref.price > hint * 8 || c.ref.price * 8 < hint)) c.ref = { why: 'ラッシュの価格（' + yen(c.ref.price) + '「' + String(c.ref.nm || '').replace(/^〔[^〕]*〕/, '').replace(/\{.*$/, '') + '」）がマイカの相場（' + yen(Math.round(hint)) + '）と大きく違い、別のカードの可能性があるため使いません', cands: c.ref.cands };
         if (!c.ref.price) { c.refFail = c.ref; c.err = c.ref.why + (c.ref.other ? '（ほかの状態：' + c.ref.other + '）' : '') + '。価格を手で入れてください'; c.ref = null; return; }
         c.refFail = null;
         c.plan = machida(c.cost, c.ref.price, /^[BCD]/.test(c.cond)); c.how = '町田方式' + c.plan.use.k;
