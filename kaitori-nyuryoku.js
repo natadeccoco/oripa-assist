@@ -563,7 +563,7 @@
     return pages;
   }
   function drawSheet(list, imgs, pg, np, tot) {
-    var COLS = Math.min(6, Math.max(3, list.length)), CW = 210, CH = 470, GAP = 12, PAD = 24, W = PAD * 2 + COLS * CW + (COLS - 1) * GAP;
+    var COLS = Math.min(6, Math.max(3, list.length)), CW = 210, CH = 494, GAP = 12, PAD = 24, W = PAD * 2 + COLS * CW + (COLS - 1) * GAP;
     var rows = Math.ceil(list.length / COLS), HEAD = 120, H = HEAD + PAD + rows * (CH + GAP) + 20;
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var c = cv.getContext('2d');
     var F = '"Hiragino Sans","Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
@@ -602,7 +602,7 @@
       c.font = 'bold 17px ' + F; c.fillStyle = '#c2410c'; c.fillText(fit('販売 ' + (L.sale ? yen(L.sale) : '未入力'), CW - 16), x + 8, ty + 210);
       c.font = '13px ' + F; c.fillStyle = '#555';
       c.fillText(fit((L.now ? '今 ' + yen(L.now) + '　' : '') + (L.sale && L.unit ? '粗利 ' + Math.round((L.sale - L.unit) / L.sale * 100) + '%' : ''), CW - 16), x + 8, ty + 232);
-      var ar = L.psa ? null : L.rush && L.rush[L.cond]; if (ar && !/^[BCD]$/.test(L.cond)) { c.fillStyle = '#15803d'; c.fillText(fit('他社' + L.cond + ' ' + yen(ar.price), CW - 16), x + 8, ty + 228 - 0 + 22); }
+      var ar = L.psa ? null : L.rush && L.rush[L.cond]; if (ar && !/^[BCD]$/.test(L.cond)) { c.fillStyle = '#15803d'; c.fillText(fit('他社' + L.cond + ' ' + yen(ar.price), CW - 16), x + 8, ty + 252); }
     });
     return cv.toDataURL('image/jpeg', 0.7).split(',')[1];
   }
