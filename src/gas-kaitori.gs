@@ -530,15 +530,16 @@ function kRushParse(h) { // 一覧の1商品＝<li class="list_item_cell">：名
     return { id: id, nm: nm, set: set, price: price, so: /stock soldout/.test(p), st: st ? Number(st) : 0, img: (p.match(/<img src="([^"]+)"/) || [])[1] || '' };
   }).filter(function (x) { if (!x.id || seen[x.id]) return false; seen[x.id] = 1; return true; });
 }
+function kBareNo(s) { var m = String(s || '').normalize('NFKC').replace(/《[^》]*》/g, '').match(/[（(][^）)]*?(\d{1,3})\/(\d{2,3})(?!\d)/); return m ? { set: '', no: m[1], tot: m[2], bare: true } : null; }
 function kRushPrice(n, cond) {
   var want = kRushWant(cond); if (!want) return null;
-  var s = String(n || '').normalize('NFKC'), md = kSnkrModel(s), cname = kSnkrCardName(s);
+  var s = String(n || '').normalize('NFKC'), md = kSnkrModel(s) || kBareNo(s), cname = kSnkrCardName(s); // 2026-12-05 VS・e・neoの「（091/141 ☆）」も番号で探す
   if (!cname) return { price: 0, why: '名前がわかりません' };
   // 型番がない（旧裏）とき：マイカの名前の「LV」「★●◆☆」「PROMO」「光沢あり」も使って1枚に絞る
   var full = cname, lv = (full.match(/LV\.?\s*(\d+)/i) || [])[1] || '', base0 = full.replace(/\s*LV\.?\s*\d+.*$/i, '').trim() || full;
   var tags = (s.match(/[（(]([^）)]*)[）)]/g) || []).map(function (t) { return t.slice(1, -1).trim(); });
   var rar = tags.filter(function (t) { return /^[★●◆☆]$/.test(t); })[0] || '', promo = tags.some(function (t) { return /PROMO/i.test(t); }), gloss = tags.filter(function (t) { return /光沢/.test(t); })[0] || '';
-  var key = 'rush11_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
+  var key = 'rush12_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kdN(s) + '|' + want, Utilities.Charset.UTF_8)) /* UTF-8を指定しないと日本語が全部同じ扱いになり、同じ文字数の別カード（ヤンヤンマ・エアームド等）の結果を取り違える */, c = CacheService.getScriptCache(), hit = c.get(key);
   if (hit) return JSON.parse(hit);
   var myMir = kMirOf((s.match(/[（(]([^（）()]*)[）)]\s*$/) || [])[1] || ''); // マイカの（ ）の中：マスターボールミラーなど
   var rushFilter = function (cname) { return function (x) {
@@ -557,6 +558,9 @@ function kRushPrice(n, cond) {
       if (/未開封|セット|プレイマット/.test(body)) return false;
       var k = kdN(nm), b = kdN(base0), rest = k.slice(b.length);
       if (k.indexOf(b) !== 0 || (rest && !/^(LV|\()/.test(rest))) return false; // 「ミュウ」で「ミュウツー」を拾わない
+      // 2026-12-05 「ニョロモ(ベストフォトコンテスト)」498万円のような特別なカードを拾わない：（ ）の中身がマイカの名前に無いものは外す（マーク・初版は別。PROMOはコンテスト景品などだけ外す）
+      var par = (nm.match(/\(([^)]*)\)/g) || []).map(function (t) { return t.slice(1, -1); }).filter(function (t) { return !/マーク|初版|^LV/.test(t); });
+      if (par.some(function (t) { return kdN(s).indexOf(kdN(t)) < 0 && (!promo || /コンテスト|トロフィー|優勝|入賞|大会|プライズ/.test(t)); })) return false;
       if (lv && (k.match(/LV\.?(\d+)/) || [])[1] !== lv) return false; // マイカにLVがあれば同じLVだけ
       if (rar && (body.match(/【([^】]*)】/) || [])[1] !== rar) return false; // ★●◆☆はレア記号が同じものだけ（●のミュウツーに★の価格を出さない）
       if (gloss && /光沢/.test(nm) && nm.indexOf(gloss) < 0) return false;
@@ -564,7 +568,8 @@ function kRushPrice(n, cond) {
     return true;
   }; };
   var items = kRushFetch(md ? cname + ' ' + md.no : base0 + ' 旧裏').filter(rushFilter(cname)); // 型番がない＝旧裏：「旧裏」を付けて探すと、LV違い（LV.35／LV.37）も漏れなく出る
-  if (!items.length && md && base0 !== cname) items = kRushFetch(base0 + ' ' + md.no).filter(rushFilter(base0)); // 2026-12-01 ラッシュの名前にLVが無いもの（R団のサンダー LV.34 → R団のサンダー(25th)）
+  if (!items.length && md && base0 !== cname) items = kRushFetch(base0 + ' ' + md.no).filter(rushFilter(base0));
+  if (!items.length && md && md.bare) { md = null; items = kRushFetch(base0 + ' 旧裏').filter(rushFilter(cname)); } // 弾の記号がない番号で見つからなければ、型番なし（旧裏）として探す // 2026-12-01 ラッシュの名前にLVが無いもの（R団のサンダー LV.34 → R団のサンダー(25th)）
   if (!md) { // 型番がないとき：「ファイヤー」で LV.35 と LV.37(キラ) が混ざらないように、名前が1種類に決まるときだけ使う
     var base = function (x) { return kdN(x.nm.replace(/^〔[^〕]*〕/, '').replace(/[【{].*$/, '')); }, names = {};
     items.forEach(function (x) { names[base(x)] = 1; });
