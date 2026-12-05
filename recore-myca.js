@@ -226,6 +226,7 @@
       var b = norm(i.display_name || ''), sc = 0;
       if (b === a) sc += 50; else if (b.indexOf(a) >= 0 || a.indexOf(b) >= 0) sc += 40 - Math.min(15, Math.abs(b.length - a.length));
       if (pt.lv) { var lv = (nfkc(i.display_name || '').match(/LV\.?\s*(\d{1,3})/i) || [])[1]; if (lv) sc += lv === pt.lv ? 30 : -30; }
+      var re = pt.packCode && PACK_OF[pt.packCode]; if (re && i.pack_name) sc += re.test(i.pack_name) ? 40 : -20;
       i._s = sc;
     });
     items.sort(function (x, y) { return y._s - x._s; });
